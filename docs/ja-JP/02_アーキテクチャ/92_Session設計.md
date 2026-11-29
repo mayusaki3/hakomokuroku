@@ -54,6 +54,15 @@ model AuthSession {
 - reverse proxy経由でのHTTPS判定は信頼済みproxy設定のみを利用し、任意の `X-Forwarded-Proto` を信用しない。
 - `lastSeenAt` の更新は任意・間引き可。認証の成否は `expiresAt` と `revokedAt` による。
 
+## 4.1 AuthSessionの定期削除
+
+[共通定期削除機構](../02_システム仕様/共通/10_定期削除機構.md)に従い、毎日19:10 UTC、最大500件/バッチ、既定リース60秒で実行する。
+
+- expiresAt <= now または revokedAt IS NOT NULL の行を対象とし、追加保持期間を設けない。対象は失効・期限到達の早い日時（revokedAtがNULLならexpiresAt、それ以外は両者の早い方）、idの昇順で処理する。
+- リース所有権と削除条件を同一書き込みトランザクションで再確認し、物理削除する。追加の論理削除属性、ファイル排他は不要。
+- 認証判定、ログアウトの冪等性、User削除CASCADEは既存仕様を維持する。Device、LoginChallenge、Recovery Code、認証履歴・通常ログは本ジョブの削除対象外とする。
+- 既存インデックスを起点とし、追加インデックスの必要性、500件と60秒の妥当性は実測で検証する。
+
 ## 5. テストゲート
 
 `apps/web/tests/auth-session.contract.spec.ts` のAUTH-S01～S12を実装し、さらにsession tokenのdigest-only保存、期限境界、logout後Cookie消去、CSRF拒否、User削除cascadeを確認する。現時点で本番schema/APIは未変更。
