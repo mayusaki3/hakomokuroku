@@ -115,6 +115,16 @@ server binary storageはUser scopeで管理し、metadataはSQLite/Prismaで保�
 
 取得responseは `Cache-Control: private, max-age=3600`、contentHashに基づくETagを付与する。画像IDは不変であり、更新時は新IDへ参照を切り替える。
 
+### 9.1 定期削除
+
+[共通定期削除機構](../02_システム仕様/共通/10_定期削除機構.md)に従い、Account iconとTheme wallpaperを単一UserImageジョブで処理する。毎日19:00 UTC、最大100画像/バッチ、既定リース60秒とする。
+
+- STAGINGはcreatedAtから24時間経過、READYはunreferencedAtから168時間経過を削除候補とする。初回READY確定時に未参照ならreadyAtをunreferencedAtに設定する。既存の参照切替猶予24時間を変更しない。
+- NULL許容deletedAtで論理削除を管理する。論理削除済みを優先し、残りは削除期限、userId、idの昇順とする。
+- 共通256分割ファイル排他を取得し、状態、期限、参照不存在、リースを再確認する。競合時はスキップする。参照追加と論理削除確定は排他的なDBトランザクションで行う。論理削除済みは参照・READY移行・取得を禁止する。
+- 対象の管理下のstaging/確定ファイルを削除し、全削除成功後に管理レコードを削除する。ENOENTは削除済みとし、その他の失敗時は論理削除状態を維持して次回再処理する。画像更新時は新規IDを使用する。
+- 24時間、100件、60秒は初期設計値として検証する。管理レコードのない一時ファイルの処理、APIエラー詳細は別途設計する。
+
 ## 10. API
 
 UserImageのupload / get APIは [UserImage API](./89_API_UserImage.md) を参照。
