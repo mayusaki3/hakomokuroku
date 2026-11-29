@@ -1205,3 +1205,9 @@ URLは格納しない。
 
 - UserImage共通ジョブ、毎日19:00 UTC、100画像/バッチ、60秒リース、共通256分割排他、deletedAt。READY未参照168時間と参照切替猶予24時間を維持。STAGINGはcreatedAtから24時間を推奨初期値として採用（追加属性不要、長期保持不要）。初回READY未参照の起算はreadyAt。
 - 論理削除済み優先、期限/userId/id順。参照なし・状態・期限・リース再確認、論理削除後に物理ファイルと管理行を削除。失敗時は次回再処理。画像設計9.1、DBスキーマUserImageに反映。管理行なし一時ファイル、API詳細、実測、テスト、実装、HLDocS validatorは未完了。
+
+### 21.7 AuthSession定期削除（2026-11-29）
+
+- Session設計の固定30日期限、失効判定、User削除CASCADE、ログアウト冪等性を維持。expiresAt <= now または revokedAt IS NOT NULL を削除し、追加保持期間なし。認証履歴としての保持要件がないため推奨案を採用。
+- 毎日19:10 UTC、500件/バッチ、60秒リース。既存ジョブとの時刻分散、DBのみの共通処理を理由に採用。失効・期限到達の早い日時とidで安定順序。追加論理削除属性・ファイル排他なし。Device、LoginChallenge、Recovery Code、認証履歴・通常ログは対象外。
+- Session設計4.1に反映。SQL・インデックス実測、テスト仕様、実装、HLDocS validatorは未実施。
