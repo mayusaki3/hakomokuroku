@@ -57,7 +57,7 @@ canonical_document: true
 - Cookie 認証は不要
 - `challengeId` が有効であること
   - `LoginChallenge` が存在する
-  - `used=false`
+  - 認証成功には `used=false` が必要。使用済みの場合もRecovery Code再使用の失敗判定は行う
   - `expiresAt > now()`
 - `LoginChallenge.userId` に対応するユーザーが存在すること
 - ユーザーの `totpEnabled=true` かつ `totpSecretEnc` が存在すること
@@ -150,7 +150,7 @@ Content-Type: application/json
 ```
 
 - HTTP 400
-- 有効challengeに対する誤ったTOTP/Recovery Codeは、MFAログイン専用の永続化カウンターを加算する（既存 `User.totpFailCount` とは別）
+- 誤ったTOTP/Recovery Codeは既存の失敗計上条件に従い、MFAログイン専用の永続化カウンターを加算する（既存 `User.totpFailCount` とは別）。受付後のCode消費・発行世代変更による競合は7.4の条件に従い加算しない
 
 ### 6.6 ロック中 {#sec_auth_login_totp_locked}
 
@@ -193,7 +193,7 @@ Content-Type: application/json
 
 - `prisma.loginChallenge.findUnique({ where: { id: String(challengeId) } })` で検索する
 - 存在しない場合は 404
-- `used=true` の場合は 404
+- `used=true` の場合は認証成功を禁止する。Recovery Codeを伴わない要求は404とし、Recovery Codeを伴う要求は再使用の失敗判定へ進む
 - `expiresAt <= now()` の場合は 404
 - `challenge.userId` に対応するユーザーが存在しない場合は 404
 
@@ -215,7 +215,12 @@ Content-Type: application/json
 
 - `recoveryCode` が文字列の場合のみ検証する
 - SHA-256 hex と `user.recoveryCodes` を照合する
-- 一致した recoveryCode は使用済みとして配列から削除する
+- 受付時のChallenge、User認証設定、ロック、Code有効性および発行世代を整合した読み取りで取得し、要求内メモリに保持する。受付の基準点はこの読み取りとする
+- 受付時に無効なCodeは後から有効になっても成功させない。既存の失敗計上条件に従う
+- 受付時に未使用Challengeで有効だったCodeが、受付後の他要求による消費または発行世代変更で無効になった場合は404で拒否し、その競合による失敗加算を行わない
+- 受付時から使用済みのChallengeは成功不可とし、Recovery Codeを伴う要求の既存失敗判定を維持する
+- 最終成功判定では最新のChallenge期限・使用状態、User認証設定、ロック、Code有効性および発行世代を再確認する
+- Code消費は成功時更新と同一書き込みトランザクションで行う。失敗計上も原子的に行い、通常ログや永続イベントの保持に依存しない
 
 ### 7.5 成功時更新 {#sec_auth_login_totp_success}
 
@@ -239,10 +244,10 @@ Content-Type: application/json
 
 ## 9. 現行実装との差分と移行ゲート
 
-- 現行実装はMFAログイン専用の試行回数テーブルをまだ使用していない。専用ロック（5回・15分）は未実装。
+- 現行実装にはMfaLoginAttemptによる専用ロックが存在する。受付時状態と発行世代による競合判定への変更は未実装。
 - 現行実装は `User.lockUntil` を401 `unauthorized` として扱い、500は `internal_error` を返す。
 - 旧VitestはSyncTokenのモックを含み、現行 `AuthSession` と端末Cookieの検証へ更新が必要。
-- `MfaLoginAttempt` の追加migrationは未作成。既存DBのバックアップ・未適用migration確認を経て導入する。
+- 発行世代追加および旧認証制御イベントの移行は別途設計する。
 - テスト仕様: [ログイン2段階認証テスト仕様](../../05_テストケース集/01_ユーザー認証API/api_auth_login_totp_testcases.md)。
 - 設計根拠: `LLM_WORKSPACE/Worklog/mfa-login-attempt-model-20261013.md`。
 
