@@ -12,7 +12,7 @@ canonical_document: true
 # TOTP 有効化確認（POST /api/auth/totp/verify）
 
 本書は、TOTP 有効化確認 API（POST /api/auth/totp/verify）の正式な仕様を定義する。  
-現時点の実装（apps/web/src/app/api/auth/totp/verify/route.ts）および Vitest（apps/web/tests/api.auth.totp.verify.spec.ts）を正とする。
+既存実装・テストと異なる発行世代管理については本書の目標仕様を正とする。
 
 ---
 
@@ -214,13 +214,15 @@ Content-Type: application/json
   totpSecretEnc: user.totpPendingSecretEnc,
   totpPendingSecretEnc: null,
   totpFailCount: 0,
-  totpRecoveryCodes: hashed,
+  recoveryCodes: hashed,
+  recoveryCodeGeneration: { increment: 1 },
 }
 ```
 
 - `generateRecoveryCodes(10)` で平文リカバリコードを生成する
 - `hashRecoveryCode()` でハッシュ化して DB に保存する
 - 平文リカバリコードをレスポンスで返す
+- 有効化の最終状態確認、Recovery Code初回発行および `User.recoveryCodeGeneration` の原子的な1加算を同一書き込みトランザクションで行う。失敗時は発行と世代更新をともにロールバックする。世代番号はレスポンスに含めない。
 
 ---
 
