@@ -12,7 +12,7 @@ canonical_document: true
 # リカバリコード再発行（POST /api/auth/totp/recovery/reissue）
 
 本書は、リカバリコード再発行 API（POST /api/auth/totp/recovery/reissue）の正式な仕様を定義する。  
-現時点の実装（apps/web/src/app/api/auth/totp/recovery/reissue/route.ts）および Vitest（apps/web/tests/api.auth.totp.recovery.reissue.spec.ts）を正とする。
+既存実装・テストと異なる発行世代管理については本書の目標仕様を正とする。
 
 ---
 
@@ -231,12 +231,13 @@ const hashedCodes = plainCodes.map((c) => sha256hex(c));
 ```ts
 await prisma.user.update({
   where: { id: user.id },
-  data: { recoveryCodes: hashedCodes },
+  data: { recoveryCodes: hashedCodes, recoveryCodeGeneration: { increment: 1 } },
 });
 ```
 
 - 既存 `recoveryCodes` は置換される
 - 旧コードは以後無効になる
+- 最終認証状態確認、Codeセット置換および `User.recoveryCodeGeneration` の原子的な1加算を同一書き込みトランザクションで行う。失敗時は置換と世代更新をともにロールバックする。世代番号はレスポンスに含めない。
 
 ---
 
