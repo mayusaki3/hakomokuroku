@@ -12,7 +12,7 @@ canonical_document: true
 # TOTP 無効化（POST /api/auth/totp/disable）
 
 本書は、TOTP 無効化 API（POST /api/auth/totp/disable）の正式な仕様を定義する。  
-現時点の実装（apps/web/src/app/api/auth/totp/disable/route.ts）および Vitest（apps/web/tests/api.auth.totp.disable.spec.ts）を正とする。
+既存実装・テストと異なる発行世代管理については本書の目標仕様を正とする。
 
 ---
 
@@ -214,11 +214,14 @@ const user = await prisma.user.findUnique({ where: { id: userId } });
   totpEnabled: false,
   totpSecretEnc: null,
   recoveryCodes: null,
+  recoveryCodeGeneration: { increment: 1 },
   totpFailCount: 0
 }
 ```
 
 ---
+
+- 最終認証状態確認、TOTP無効化、Recovery Code全失効および `User.recoveryCodeGeneration` の原子的な1加算を同一書き込みトランザクションで行う。Recovery Codeで認証した場合は最新世代とCodeの有効性も確認する。失敗時は無効化と世代更新をともにロールバックする。
 
 ## 7. セキュリティ・設計上の注意 {#sec_auth_totp_disable_security}
 
