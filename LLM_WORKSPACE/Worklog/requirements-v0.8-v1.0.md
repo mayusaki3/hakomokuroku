@@ -1258,3 +1258,11 @@ URLは格納しない。
 - 個別API verify 6.7（28c59b0）、recovery/reissue 6.5（a2523b5）、disable 6.7（f19a3f4）に最終状態確認とCodeセット変更・世代加算の同一書き込みトランザクションを反映。既存実装優先記述を世代管理について修正し、verifyの旧field名をrecoveryCodesへ統一。
 - DBスキーマ定義19.8（7d7a829）にUser.recoveryCodeGeneration（非負signed int64、Prisma BigInt、必須、初期0、上限拒否、原子的加算、API/同期/通常Restore/GC対象外）を追加。専用テーブル・インデックスなし。
 - 次工程：定期削除仕様に認証制御状態の扱いを反映し、LoginChallenge期限削除を整理する。全更新経路、失敗側再確認、上限エラー詳細、移行、競合テスト代替、実装、HLDocS validatorは未完了。GC-R01継続中。
+
+### 21.15 LoginChallenge期限削除（2026-12-16）
+
+- LoginChallengeは既存の発行後5分期限、使用済みChallengeの成功禁止・Recovery Code再使用判定を維持。期限到達済み（expiresAt <= now）のみを使用状態にかかわらず追加保持期間なしで物理削除し、期限内の使用済み行は保持する。
+- 推奨設定として毎時25分 UTC、最大500行/バッチ、共通既定リース60秒、expiresAt ASC, id ASCを採用。短時間有効の一時データであり、既存ジョブの予定時刻と分散しつつ共通DB削除機構を再利用するため。全User横断の(expiresAt, id)索引を候補とし実行計画・実測で確定する。追加論理削除属性・専用排他なし。
+- 現行Prisma schemaおよび20261005092527_init_v0_8、20261018041030_add_mfa_auth_eventsのmigration SQLを確認。LoginChallengeへの旧イベントの外部キーはない（MfaAuthEvent.challengeIdは文字列、MfaRecoveryRedemption.eventIdは一意属性）。ただし旧イベントは現行認証制御で使用しているため削除対象外とする。MfaLoginAttempt、通常Recovery Code、User.recoveryCodeGenerationも定期削除対象外。AuthSessionジョブは独立。
+- 共通定期削除機構7.1・7.2および認証API5.3へ反映。現行login/totpの失敗計上transactionはChallenge期限・存在の再確認を行っていない。受付後の期限到達とGCの競合で失敗計上・応答が物理削除有無に依存しないことを検証対象とし、失敗側判定の具体条件を詳細設計で確定するまで有効化しない。
+- 次工程：MFA最終判定・失敗側再確認とCodeセットの全更新経路を確認し、競合テスト代替・移行ゲートを整理する。GC-R01継続中。上限エラー詳細、SQL・索引・負荷の実測、テスト仕様、実装、HLDocS validatorは未完了。
