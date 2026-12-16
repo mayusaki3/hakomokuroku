@@ -1266,3 +1266,12 @@ URLは格納しない。
 - 現行Prisma schemaおよび20261005092527_init_v0_8、20261018041030_add_mfa_auth_eventsのmigration SQLを確認。LoginChallengeへの旧イベントの外部キーはない（MfaAuthEvent.challengeIdは文字列、MfaRecoveryRedemption.eventIdは一意属性）。ただし旧イベントは現行認証制御で使用しているため削除対象外とする。MfaLoginAttempt、通常Recovery Code、User.recoveryCodeGenerationも定期削除対象外。AuthSessionジョブは独立。
 - 共通定期削除機構7.1・7.2および認証API5.3へ反映。現行login/totpの失敗計上transactionはChallenge期限・存在の再確認を行っていない。受付後の期限到達とGCの競合で失敗計上・応答が物理削除有無に依存しないことを検証対象とし、失敗側判定の具体条件を詳細設計で確定するまで有効化しない。
 - 次工程：MFA最終判定・失敗側再確認とCodeセットの全更新経路を確認し、競合テスト代替・移行ゲートを整理する。GC-R01継続中。上限エラー詳細、SQL・索引・負荷の実測、テスト仕様、実装、HLDocS validatorは未完了。
+
+### 21.16 MFA認証最終判定・期限境界（検討中、利用者確認待ち）
+
+- 現行login/totp/route.tsの成功側はChallengeを未使用かつ期限内の条件でclaimするが、失敗側recordCredentialFailureはChallenge存在・期限を再確認しない。User有効状態・MFA設定の変更も最終判定で一律に再確認していない。
+- 既存要件（mfa-login-attempt-model-20261013.md第3節、AUTH_LOGIN_TOTP-TC-12）は不正Challengeを非加算とする。現行実DBテストは受付前に期限切れ・使用済みの場合（TOTPのみ）を確認しているが、受付後の期限到達とGC競合の失敗側仕様は未確定。
+- A案（推奨）：成功・失敗共通の最終判定時にChallengeの存在とexpiresAt > nowを再確認する。期限切れ・不存在は404 not_found、失敗加算なし。期限到達と物理削除の順序に依存せず、共通の期限判定を再利用できる。ただし受付後期限到達した誤入力を非加算とする点は現行実装の一部挙動と異なる。
+- B案：受付時有効だったChallengeによる誤入力は、処理中に期限到達しても受付時情報を根拠に失敗を計上する（成功は禁止）。従来の失敗側挙動に近く、受付済みの誤入力を取りこぼさない一方、失敗側は期限・GC削除を特別扱いする。物理削除有無で応答を変えないことが必要。既存のロック・User状態等の条件は別途適用する。
+- A/Bは受付後の期限到達時のみの選択であり、受付時すでに期限切れの場合は両案とも404・非加算。期限内の使用済みChallengeのRecovery Code再使用判定は維持する。受付後にChallengeが使用済みになった場合の無効Code計上、MFA設定変更、応答優先順、全Codeセット更新経路、競合テスト代替は次工程で整理する。
+- 利用者確認まで正式仕様変更・実装・GC有効化を保留する。GC-R01継続中。
