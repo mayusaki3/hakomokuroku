@@ -192,10 +192,11 @@ Content-Type: application/json
 ### 7.1 challenge 検証 {#sec_auth_login_totp_challenge_validation}
 
 - `prisma.loginChallenge.findUnique({ where: { id: String(challengeId) } })` で検索する
-- 存在しない場合は 404
-- `used=true` の場合は認証成功を禁止する。Recovery Codeを伴わない要求は404とし、Recovery Codeを伴う要求は再使用の失敗判定へ進む
-- `expiresAt <= now()` の場合は 404
+- 存在しない場合または `expiresAt <= now()` の場合は404 `not_found` とし、MFAログイン失敗回数を加算しない
+- 期限内で `used=true` の場合は認証成功を禁止する。Recovery Codeを伴わない要求は404とし、Recovery Codeを伴う要求は再使用の失敗判定へ進む
 - `challenge.userId` に対応するユーザーが存在しない場合は 404
+- 認証成功・認証失敗計上の両方で、最終判定とDB更新を同一書き込みトランザクション内で行い、最新のChallengeの存在および `expiresAt > now()` を更新前に再確認する。受付時に有効だった場合でも、最終判定時に不存在または期限到達済みなら404 `not_found` とし、Challenge消費、Session発行、Recovery Code消費、失敗回数加算・リセットを行わない。定期削除の実行有無で結果を変えない
+- トランザクションを再試行する場合も期限を最新時刻で再確認する。受付時の時刻を最終期限判定に使わない
 
 ### 7.2 ロック・試行制限 {#sec_auth_login_totp_locked}
 
@@ -244,7 +245,7 @@ Content-Type: application/json
 
 ## 9. 現行実装との差分と移行ゲート
 
-- 現行実装にはMfaLoginAttemptによる専用ロックが存在する。受付時状態と発行世代による競合判定への変更は未実装。
+- 現行実装にはMfaLoginAttemptによる専用ロックが存在する。受付時状態と発行世代による競合判定への変更、および失敗計上時のChallenge存在・期限の再確認（7.1）は未実装。定期削除の有効化前に期限到達・物理削除との競合を検証する。
 - 現行実装は `User.lockUntil` を401 `unauthorized` として扱い、500は `internal_error` を返す。
 - 旧VitestはSyncTokenのモックを含み、現行 `AuthSession` と端末Cookieの検証へ更新が必要。
 - 発行世代追加および旧認証制御イベントの移行は別途設計する。
