@@ -1308,3 +1308,9 @@ URLは格納しない。
 - 両案で変更しない契約：不正入力400 invalid_request、Challenge不存在/期限切れ・競合規則による拒否・秘密鍵変更404 not_found、既存User.lockUntil 401 unauthorized、確定した誤入力400 auth_failed、5回目の確定失敗および専用ロック429 too_many_attempts、内部例外500 internal_error。7.6の判定順序と各非加算条件を維持する。404/400によるRecovery Code競合分類の情報露出は別途テスト設計で評価する。
 - OWASP Authentication Cheat Sheet（https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html）の認証拒否理由を詳細化しない原則を参照。特定HTTP番号の指定ではない。既存の429/404契約自体は本論点で再変更しない。
 - 共通エラー仕様には旧email/passwordの400、loginId/totp_failed、専用429未記載等が残る。A/B確定後、対象認証フローの共通/個別仕様の矛盾を限定的に解消し、他APIの契約は無断変更しない。全Codeセット更新経路、上限エラー、旧イベント代替テスト、移行、実装、validatorは未完了。GC-R01継続中。
+
+### 21.21 MFA HTTP応答整理（A案承認）
+
+- 利用者承認により21.20のA案を確定。login/totpのUser不存在・inactive・TOTP未有効・秘密鍵不存在は受付時・最終判定時とも401 unauthorized、非加算・リセットなし。旧400 not_enabledは本APIから除外。現行実装の応答と整合させたが、最終判定再確認は未実装。
+- 個別login/totp仕様6.3・6.4・7.1・7.6・9節、認証API設計15節、共通エラー仕様2・3.1・4・6節を限定修正。パスワードログインとMFAの現行確定契約に合わせ旧email/password・loginIdの記述を整理し429 too_many_attemptsを明記。旧コードの他APIでの使用を一律廃止しない。既存判定順序、404/400/429の条件、失敗計上方針は維持する。
+- 次工程：Recovery Codeセット更新経路を全体確認し、発行世代加算の適用範囲と上限エラーを整理する。旧イベント代替テスト・移行、実装、HLDocS validatorは未完了。GC-R01継続中。

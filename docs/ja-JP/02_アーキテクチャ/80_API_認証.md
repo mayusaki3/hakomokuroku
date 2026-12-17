@@ -357,6 +357,8 @@ logoutでは使用中の認証Cookieを確実に失効させる。
 
 同じ意味に `bad_request` / `invalid_request`、`server_error` / `internal_error` 等の複数error codeを使用しない。
 
+パスワードログインとログイン2段階認証の詳細な応答は[共通エラー仕様](../04_API仕様/10_エラー仕様詳細.md)第3.1節および個別API仕様に従う。2段階認証のUser不存在・無効・TOTP未有効・TOTP秘密鍵不存在は401 `unauthorized` に統一し、失敗加算しない。Challengeや認証設定変更等の404非加算拒否、確定認証失敗、専用ロックの既存契約を維持する。
+
 ## 16. 現行実装との差分
 
 v0.8実装時に少なくとも次を解消する。
