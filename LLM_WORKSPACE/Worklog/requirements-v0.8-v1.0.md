@@ -1298,3 +1298,13 @@ URLは格納しない。
 - 21.18の順次最終判定、受付時未使用Challengeで無効だった認証情報の失敗計上（他要求が先にChallengeを使用したことだけで免除しない）、成功候補の競合拒否、使用済みChallengeの既存Recovery Code判定、TOTP優先を維持。成功・失敗共通のUser/MFA/ロック再確認を同一書き込みトランザクションにまとめ、既にロック中なら加算・延長・成功時更新なし。
 - 個別ログイン2段階認証API7.1～7.3、7.6、9節と認証API5.1節に反映。確認対象：設定変更前の正解/誤入力、他要求によるChallenge使用、無関係な無効Codeと再発行、ロック成立の前後、再試行の重複確定防止。新たなテスト仕様・実装は未作成。
 - 次工程：既存のHTTP応答の不一致（User不存在・inactive・TOTP未有効/秘密鍵なし）を整理する。全Codeセット更新経路、上限エラー詳細、旧イベント代替テスト、移行、実装、HLDocS validatorは未完了。GC-R01継続中。
+
+### 21.20 MFA HTTP応答整理（検討中）
+
+- develop最新の個別login/totp仕様6・7節、認証API設計2・15節、共通10_エラー仕様詳細、個別password login仕様、現行login/totp・password login・totp/status route、MFA画面(auth/totp/page.tsx)および既存単体/実DBテストを確認。
+- 個別login/totp仕様にはUser不在404、TOTP未有効400 not_enabledが残る。一方、現行login/totpはUser不存在・inactive・TOTP未有効/秘密鍵なし・既存User.lockUntilを401 unauthorizedにまとめている。認証API設計では認証失敗の詳細を返さず、not_enabledは第15節の主要コードにない。MFA画面は非2xxでerror文字列を表示し、確認した画面には当該コードによる処理分岐がない。外部API利用者の網羅性は未確認。
+- A案（推奨）：User不存在、inactive、TOTP未有効、秘密鍵なしを401 unauthorizedへ統一する。既存実装とpassword loginの認証拒否に整合し、User/MFA個別状態を区別する応答を追加しない。失敗加算なし。個別仕様のUser不存在404と400 not_enabledを改訂する必要がある。
+- B案：上記4条件をすべて404 not_foundへ統一し、利用可能なMFA Challengeが存在しない扱いとする。設定等の拒否詳細は返さず、401は既存User.lockUntilに限定する。現行routeのUser状態関連401を変更する必要がある。失敗加算なし。
+- 両案で変更しない契約：不正入力400 invalid_request、Challenge不存在/期限切れ・競合規則による拒否・秘密鍵変更404 not_found、既存User.lockUntil 401 unauthorized、確定した誤入力400 auth_failed、5回目の確定失敗および専用ロック429 too_many_attempts、内部例外500 internal_error。7.6の判定順序と各非加算条件を維持する。404/400によるRecovery Code競合分類の情報露出は別途テスト設計で評価する。
+- OWASP Authentication Cheat Sheet（https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html）の認証拒否理由を詳細化しない原則を参照。特定HTTP番号の指定ではない。既存の429/404契約自体は本論点で再変更しない。
+- 共通エラー仕様には旧email/passwordの400、loginId/totp_failed、専用429未記載等が残る。A/B確定後、対象認証フローの共通/個別仕様の矛盾を限定的に解消し、他APIの契約は無断変更しない。全Codeセット更新経路、上限エラー、旧イベント代替テスト、移行、実装、validatorは未完了。GC-R01継続中。
