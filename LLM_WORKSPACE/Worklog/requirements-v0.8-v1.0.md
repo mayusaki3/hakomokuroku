@@ -1314,3 +1314,10 @@ URLは格納しない。
 - 利用者承認により21.20のA案を確定。login/totpのUser不存在・inactive・TOTP未有効・秘密鍵不存在は受付時・最終判定時とも401 unauthorized、非加算・リセットなし。旧400 not_enabledは本APIから除外。現行実装の応答と整合させたが、最終判定再確認は未実装。
 - 個別login/totp仕様6.3・6.4・7.1・7.6・9節、認証API設計15節、共通エラー仕様2・3.1・4・6節を限定修正。パスワードログインとMFAの現行確定契約に合わせ旧email/password・loginIdの記述を整理し429 too_many_attemptsを明記。旧コードの他APIでの使用を一律廃止しない。既存判定順序、404/400/429の条件、失敗計上方針は維持する。
 - 次工程：Recovery Codeセット更新経路を全体確認し、発行世代加算の適用範囲と上限エラーを整理する。旧イベント代替テスト・移行、実装、HLDocS validatorは未完了。GC-R01継続中。
+
+### 21.22 Recovery Code更新経路の確認（2026-12-18）
+
+- developの8de332e0ff1778714b9bbed5f5844b67bd705748を基準に、Git tree全607項目（truncated=false）から選定したソース・スクリプト・設定・schema/migration等193ファイルを当該commit SHA指定で取得し、取得エラー0・各blob SHA一致で文字列検索（recoveryCodes、recoveryCodeGeneration、TOTP関連field、User書き込み、raw SQL）を行った。該当User更新処理の内容も確認。テストfixture、バイナリDB、環境秘密ファイル、リポジトリ外の手動管理操作は対象外。静的検索であり実行時の網羅実証ではない。
+- 本番Code更新はverify（初回発行+1）、recovery/reissue（セット置換+1）、disable（全失効+1）、login/totp（単体消費、世代維持）の4経路。setupはpendingのみ、statusは読み取りのみ、User登録/seedは新規初期0（既存seed更新なし）、他User更新は名前・icon・lastLoginAt等。最後の1件の単体消費も世代維持。disableは残数0でも正常な有効→無効化1回で+1。独立全無効化API/管理CLI/Emergency Recovery Codeの実装は確認されず。将来通常セットを変更する処理にも同一規則を適用、Emergency固有方式は別途設計。通常Backup/RestoreはBusiness対象で認証状態を変更しない。
+- 確定済みint64上限拒否の具体応答は既存のHTTP 500を採用（verify/reissueはinternal_error、disableは個別5.7節の内部エラー応答を維持）。最新世代が最大値未満であることと加算を同一書き込みトランザクションで保証し、失敗時はセット・MFA設定の変更も確定せず新Codeの成功応答なし。上限値をAPIに公開しない。通常単体消費は上限だけを理由に拒否しない。上限による無効化失敗は既存承認済みの非再利用規則に従う。
+- 認証API5.2、DBスキーマ19.8、verify6.7/reissue6.5/disable6.7に反映。次工程：旧永続イベント方式の代替競合検証を設計し、移行条件を整理する。DB migration、実装、テスト、HLDocS validator、実測は未実施。GC-R01継続中。

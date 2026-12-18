@@ -221,7 +221,7 @@ const user = await prisma.user.findUnique({ where: { id: userId } });
 
 ---
 
-- 最終認証状態確認、TOTP無効化、Recovery Code全失効および `User.recoveryCodeGeneration` の原子的な1加算を同一書き込みトランザクションで行う。Recovery Codeで認証した場合は最新世代とCodeの有効性も確認する。失敗時は無効化と世代更新をともにロールバックする。
+- 最終認証状態確認、TOTP無効化、Recovery Code全失効および `User.recoveryCodeGeneration` の原子的な1加算を同一書き込みトランザクションで行う。Recovery Codeで認証した場合は最新世代とCodeの有効性も確認する。失敗時は無効化と世代更新をともにロールバックする。Recovery Codeの残数および再認証方法にかかわらず有効状態からの無効化1回につき1加算する。最新世代が最大値に到達している場合は第5.7節のHTTP 500（内部エラー）とし、無効化・全失効・世代加算を確定しない。
 
 ## 7. セキュリティ・設計上の注意 {#sec_auth_totp_disable_security}
 
