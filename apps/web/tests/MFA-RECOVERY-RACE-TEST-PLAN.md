@@ -1,6 +1,6 @@
 # MFA recovery-code concurrency: test specification
 
-Status: design / tests first. Target: two independent Next.js production processes sharing one SQLite database.
+Status: design / tests first. Target: two independent Next.js production processes sharing one SQLite database. For GC-R01, the replacement verification design at the end of this document supersedes the historical durable-event design.
 
 ## Existing verified baseline
 - Same recovery code submitted concurrently with distinct, valid login challenges: exactly one 200 success; other request is rejected (400 auth_failed or 404 not_found).
@@ -84,3 +84,54 @@ The ordering primitive must be validated against SQLite's actual transaction/loc
 5. Do not remove the existing failure-count assertions or weaken replay detection to make concurrency tests pass.
 
 **Security note:** Do not store recovery codes in plaintext or emit submitted hashes in logs. Plan retention and cleanup for admission records; preserve enough redemption evidence for replay classification without retaining unbounded per-request history.
+
+
+## GC-R01 replacement verification design (2026-12-18)
+
+**Status:** target test design only; tests have not been implemented or run. This section supersedes the durable event requirements, ordering assumptions and implementation gates above for the new architecture. The earlier sections remain historical evidence for the old architecture; their test IDs are retained. The current login/totp API specification (especially 7.6) and DB schema 19.8 are authoritative.
+
+### Evidence and harness
+
+- Admission is the coherent server-side read snapshot, not HTTP dispatch, challenge creation, wall-clock time, receipt-file time or a separately persisted attempt ID. A request's validity and Recovery Code generation at admission remain immutable during final-decision retries. A code that was invalid at admission cannot become valid through subsequent issuance. Final guards and response codes follow the current API specification.
+- Adapt the existing two-server HTTP runner and admission barrier. Pause **after** the admission snapshot's read transaction has ended and **before** the final write transaction. Give each test request an independent correlation ID, including requests sharing a challenge. Wait for readiness, then release either request independently or both together. For a later admission, wait for the first HTTP result and verify its commit from an independent connection before admitting the second request. Never open a barrier while holding a write or read transaction. Arrival files alone do not establish relative commit order.
+- For forced ordering, read counter, lock, challenge, session and recovery-set state from a fresh independent DB transaction after each completed request. Assert intermediate as well as final state.
+- For genuinely overlapping requests, observe committed writes using a witness table and SQLite triggers installed **only by the test runner on a fresh disposable SQLite database**. Use the sequence of committed counter insert/update/delete transitions, challenge claims and session inserts to reconstruct the order of failures and successful logins; a reset even when the counter is already zero must be distinguishable from no failure. Correlate using synthetic fixture identifiers and operation type; never record a recovery code, hash, TOTP secret, session token or real user data. Read the recovery-set membership/count, generation and lastLoginAt separately without printing sensitive values. Witness rows must participate in the same transaction as the writes being observed so aborted writes leave no committed evidence. Verify this property, rollback, sequence ordering across processes and the observer's coverage before relying on it. SQLite serializes writes (https://sqlite.org/isolation.html); transaction behavior reference: https://sqlite.org/lang_transaction.html.
+- Do not add witness tables, triggers or durable admission/redemption/failure histories to the production schema or migrations. The runner must create and own the database and remove it and coordination files after completion; never accept a production database as a test target. The barrier is isolated to explicit test mode with secret-gated loopback requests, bounded waits, and independent request IDs; normal deployments must not activate it. Do not use client-provided identifiers or any test observation in authentication decisions.
+- Execute both instrumented cases and uninstrumented repeated contention runs; instrumentation can change timing. Uncontrolled stress results alone cannot establish admission order. Controlled admission cases establish the classification rules; the observer establishes whether writes committed and in which order. Validate response status/body, not just counter state. Any unexpected 500, missing evidence, timeout, extra session, unaccounted failure or incorrect lock/reset is a failure, except deliberately injected or specified errors.
+
+### Retained regression coverage
+
+| ID | Replacement verification |
+| --- | --- |
+| MFA-RACE-001, 007 | Two independent servers, separate challenges, both admitted with the same valid code; release both, reverse server roles; exactly one 200, other 404, one session and one used challenge, one consumption, no extra failure or generation change. |
+| MFA-RACE-002, 009, 014 | Both snapshots complete before consumption. Release one, verify its commit, then release loser. Valid-at-admission loser 404, no counter/lock change, no session. |
+| MFA-RACE-003, 006, 008, 015 | Admit second request only after verified redemption (also after server restart and with overlapping HTTP dispatch but delayed admission). Invalid-at-admission replay 400 unless the current final guard supersedes it; one failure and no session. |
+| MFA-RACE-004 | Five invalid attempts, fifth 429, committed 15-minute lock. Further attempts during lock do not increment or extend it. |
+| MFA-RACE-005, 010, 017 | Admit unrelated invalid code and valid code before either final write; force both orders and release together. The unrelated invalid request contributes exactly one committed failure when final guards permit; no timing-based exemption. |
+| MFA-RACE-011 | Initial count 0; invalid commits first, observe 1; valid then commits, observe 0. Witness confirms one committed failure and one reset/login. |
+| MFA-RACE-012 | Valid commits first, observe 0; invalid then commits, observe 1. Witness confirms one committed login and one failure. |
+| MFA-RACE-013 | Release the admitted valid and unrelated invalid requests together. Witness proves exactly one failure, one success and final counter consistent with committed order; 0 or 1 alone does not pass. |
+| MFA-RACE-016 | SQLite contention and process restart with isolated DB; no duplicate session, no lost eligible failure, no unexpected 500. Verify aborted writes leave no witness rows; independently verify replay after restart. |
+| MFA-RACE-018 | Five eligible invalid attempts and success in controlled schedules (lock first, success resets earlier count, success first). Verify exact per-step count, lock start/end, 429 without extension, and no success bypassing an already committed lock. |
+
+### Additional cases for the replacement architecture
+
+| ID | Scenario / expected |
+| --- | --- |
+| MFA-RACE-019 | Valid-at-admission code followed by complete set reissue with identical code/hash in synthetic fixture: generation differs; old request 404, no failure/session/consumption of newly issued code. |
+| MFA-RACE-020 | Invalid-at-admission code appears in a later set before final decision: cannot succeed; count one failure if final guards permit. |
+| MFA-RACE-021 | Two valid requests sharing one challenge; one success, other 404 non-counting. Also invalid-at-admission request sharing challenge with successful request increments when final guards permit. |
+| MFA-RACE-022 | Final guard matrix: challenge missing/expired, User absent/inactive, MFA disabled/secret missing or changed, legacy lock, dedicated lock. Assert specified status, no unintended writes/reset and precedence as in API 7.6. |
+| MFA-RACE-023 | Initial issuance, reissue, full invalidation and disable advance generation once (including disable with empty set); single consumption including last code leaves generation unchanged. |
+| MFA-RACE-024 | At signed int64 maximum, generation-changing operations reject with specified 500 and atomic rollback; no successful issuance response. Single consumption remains possible. |
+| MFA-RACE-025 | Force final transaction retry/rollback; retain original admission evidence and do not double-count, double-consume or leave partial session/challenge/lastLoginAt/reset writes. |
+| MFA-RACE-026 | Expired challenge/GC boundary: used challenge remains through expiry; expiry or removal before final decision produces specified 404 with no failure/session. |
+| MFA-RACE-027 | Observer self-test: committed insert/update/delete and reset to zero detectable, rolled-back writes invisible, independent processes produce consistent committed order; no observer artifacts on uninstrumented schema. |
+| MFA-RACE-028 | Existing response contract and security regression: exact status/error codes and guard precedence, no new disclosure of generations, codes, hashes, secrets or admission evidence; review 400/404 distinction against approved contract without changing it in test design. |
+
+### Implementation and migration gates
+
+1. Expand each retained/new ID into fixtures, steps and exact assertions. Map all event-dependent tests, probes and runners (including the old schema test and probe-mfa-sqlite-event-order) to replacements; no silent deletion or skip. Keep existing event-based tests as historical baseline until replacement coverage is established.
+2. Create and self-test the independent observer and admission harness; write regression tests before changing production code. Test the proposed generation schema and migration separately; do not alter historical migration files.
+3. Specify migration preconditions, preservation of existing users/codes/challenges/sessions/attempt counters/locks, generation initialization, deployment coordination and rollback/recovery before approving the destructive migration. The live old/new implementation mix must not be allowed to make inconsistent decisions. Do not delete old event tables or enable LoginChallenge GC solely because the design exists.
+4. Implement only after test specifications and test code are ready. Run unit tests (100% required coverage for the targeted units), migration tests, production build, two-process instrumented and uninstrumented HTTP tests, contention/restart regressions and GC boundary validation. Report actual results; previous baseline passes are not evidence for the replacement.
