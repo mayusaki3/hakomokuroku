@@ -135,3 +135,40 @@ The ordering primitive must be validated against SQLite's actual transaction/loc
 2. Create and self-test the independent observer and admission harness; write regression tests before changing production code. Test the proposed generation schema and migration separately; do not alter historical migration files.
 3. Specify migration preconditions, preservation of existing users/codes/challenges/sessions/attempt counters/locks, generation initialization, deployment coordination and rollback/recovery before approving the destructive migration. The live old/new implementation mix must not be allowed to make inconsistent decisions. Do not delete old event tables or enable LoginChallenge GC solely because the design exists.
 4. Implement only after test specifications and test code are ready. Run unit tests (100% required coverage for the targeted units), migration tests, production build, two-process instrumented and uninstrumented HTTP tests, contention/restart regressions and GC boundary validation. Report actual results; previous baseline passes are not evidence for the replacement.
+
+
+### Legacy dependency mapping (GC-R01, 2026-12-19)
+
+Static inventory at commit `64eabc8840ad8f57a20b6bb95c59a23c7ca71b79`: 232 source/test/script/config files under apps/web/src, apps/web/tests, apps/web/scripts, tests/schema-validation and .github, selected by TS/TSX/JS/MJS/PS1/PY/SQL/YML/JSON extension; all fetched with matching blob SHA and byte size. Case-insensitive old model/relation-name search found one production source and seven direct test/runner references. The old schema and migration were separately inspected. This is a static inventory, not execution evidence or a guarantee about external consumers.
+
+| Existing path (relative to apps/web) | Replacement / retention |
+| --- | --- |
+| src/app/api/auth/login/totp/route.ts | Replace event reads/writes with immutable admission snapshot and atomic final decision; all MFA-RACE cases apply. |
+| tests/api.auth.login.totp.spec.ts | Replace event/redemption mock state with coherent snapshot, generation and final transaction mocks. Preserve existing numbered API assertions; extend for MFA-RACE-019–025. |
+| tests/api.auth.login.totp.sqlite.spec.ts | Replace event row queries with controlled admission and isolated DB observer; retain actual DB assertions for replay, failure, locks and concurrency (001–018, 021–027). |
+| tests/api.device-login.spec.ts | Remove event-specific mocks only after replacing transaction mocks; retain device association/login assertions. |
+| tests/auth-session.lifecycle.spec.ts | Same mock replacement; retain session lifecycle and device/transaction behavior. |
+| tests/mfa-event-schema.spec.ts | Replace old schema contract tests with generation type/default and no production witness or legacy tables; preserve migration history checks (023, 024, 027; migration cases below). |
+| tests/run-mfa-http-sqlite.mjs | Retain single-server real HTTP baseline; use controlled admission and observer for classification, plus uninstrumented stress (001–006, 014, 015). |
+| tests/run-mfa-http-two-servers-sqlite.mjs | Retain all existing scenarios and expand per the replacement design (001–018, 021, 025–027). |
+| tests/probe-mfa-sqlite-event-order.mjs | Historical standalone durable-admission probe; replace its applicability with snapshot and observer self-test (009, 014, 015, 027), preserve history in Git. No production admission insert in new observer. |
+| tests/probe-mfa-sqlite-transactions.mjs | Retain isolated transaction/rollback stress; supplement with trigger rollback and ordering evidence (016, 025, 027). |
+| tests/mfa-race-barrier.mjs and src/server/mfa-race-test-barrier.ts | Adapt test-only synchronization to independent request IDs, post-read boundary, independent release and bounded wait (008–010, 021, 027). |
+| tests/mfa-login-sqlite.integration.mjs, tests/run-mfa-multiprocess-sqlite.mjs, tests/run-mfa-api-sqlite.mjs | Retain independent failure-accounting/API probes; verify against replacement schema and keep lock/restart/contended failure requirements (004, 016, 018). |
+
+### Migration verification design (proposal, pending approval of deployment mode)
+
+The recommended mode is a coordinated offline cutover, no mixed old/new runtime. Use the existing apps/web Prisma migration chain and a separate new migration. Do not edit the historical event creation migration, use db push as migration proof, reset the existing database, or apply unrelated schema changes. Apply on disposable fixtures first, not the service DB. Exact migration SQL and detailed cases are deferred.
+
+| ID | Scenario / expected |
+| --- | --- |
+| MFA-MIG-001 | Fresh DB: apply the full historical migration chain followed by the new migration; final schema has required BigInt generation default 0, no legacy tables, no witness artifacts; new user defaults to 0. |
+| MFA-MIG-002 | Existing DB at the pre-change migration head: multiple users (MFA on/off, null/empty/nonempty codes, pending setup), live/expired/used challenges, sessions and device links, counters/locks and legacy event rows. Compare all retained fields/rows and relationships to pre-migration snapshot, including business data and migration history; generation is 0 for every existing user, only two retired event tables disappear. No code reissue or lock reset. |
+| MFA-MIG-003 | Compare pre/post physical schema, indexes, foreign keys, integrity_check/foreign_key_check and migration status. Verify unrelated columns, indexes, relations and sqlite_sequence values for retained tables are unchanged; exclude only deliberate target deltas and the new migration bookkeeping. |
+| MFA-MIG-004 | Deployment migration applied twice using migrate deploy: second run has no pending work and does not reset generation or mutate retained data. Confirm nonzero generation assigned after first migration persists. |
+| MFA-MIG-005 | Fail/interruption at each migration boundary (column addition, table drops, migration ledger update). Check actual transaction and Prisma migration bookkeeping behavior; keep service stopped and require either verified complete schema or exact consistent pre-cutover restoration, never partially migrated service. |
+| MFA-MIG-006 | Restore rehearsal before reopening service: restore complete pre-cutover database and prior release together, verify schema/history and auth state; no old request can resume. After reopening, stale backup restore is not an automatic rollback: consumed codes, revoked sessions, locks and business updates must not be resurrected/lost. |
+| MFA-MIG-007 | On upgraded DB verify a pre-existing unused recovery code succeeds once, an already consumed code cannot be reused, an active lock stays enforced, an existing session remains valid subject to ordinary guards, and reissue increments generation. Run the full race suite on migrated DB as well as on fresh DB. |
+| MFA-MIG-008 | Deployment safety: no mixed-version workers or GC while migration runs; failed post-check blocks reopening; enable LoginChallenge GC only after its independent verification gate. |
+
+The migration decision, evidence and operation restrictions are recorded in the worklog section 21.24. Do not run destructive migration before approval, test-first implementation and successful rehearsal.

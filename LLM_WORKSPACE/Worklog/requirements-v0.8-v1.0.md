@@ -1329,3 +1329,29 @@ URLは格納しない。
 - 受付後・書き込み前のテスト専用バリアをリクエスト単位で制御し、確定順序を両方向で強制。各確定後の独立DB読み取りに加え、同時解放では使い捨て検証DBに限りSQLite trigger／観測テーブルで確定済み書き込み順序を検証する。途中の失敗が正常ログインでリセットされた場合も失敗計上の欠落を検出する。本番schema・migration・認証判断に観測機構を追加しない。観測側のロールバック・順序・網羅性の自己検証と観測なし反復実行も必要。
 - MFA-RACE-019〜028を追加設計（世代変更、受付時不正、同一Challenge、最終ガード、世代更新・上限、再試行、GC境界、観測自己検証、応答/情報露出）。番号と検証意図を定義した段階であり、詳細テストケース・テストコード・実測は未完了。
 - 次工程：既存のイベント依存テスト・probe・runnerを全件対応付けし、旧テーブル廃止の移行条件（旧データ保持対象、世代初期化、展開・復旧手順）を整理する。旧テーブル削除・本番コード変更・GC有効化・validatorは未実施。GC-R01継続中。
+
+
+### 21.24 旧MFAイベント廃止のDB移行設計（2026-12-19、A案推奨・確認待ち）
+
+#### 現行確認
+
+- develop `64eabc8840ad8f57a20b6bb95c59a23c7ca71b79` のGit tree全607項目（truncated=false）、`apps/web/prisma/schema.prisma`、既存10件のmigration SQL、README、apps/web/package.json、CIおよび既存のAuthSession migration検証を確認。対象はapps/web側SQLite（Prisma ^6.18.0）。ルートのprisma/schema.prismaはThemeActiveのみの別定義であり対象外。READMEの旧開発DB削除手順は今回の既存DB移行に適用しない。
+- src/tests/scripts等232ファイルを固定commit指定で取得しblob SHA・byte size照合、取得エラー0。旧モデル・relation名の大文字小文字無視検索で本番route 1件、テスト/runner 7件。旧順序probe、汎用transaction probe、barrier、その他MFA runnerも個別確認。外部運用コード・既存実DBの状態は未確認。対応表およびMFA-MIG-001〜008は `apps/web/tests/MFA-RECOVERY-RACE-TEST-PLAN.md` 末尾に追加。
+- 旧イベント2テーブルにはUserへの従属FKがあるが、LoginChallengeへのFKはなく、MfaRecoveryRedemption.eventIdは一意属性であってMfaAuthEventへのFKではない。現行の認証routeで使用中のため先行DROP禁止。通常ログへの転用・個別履歴の再構成は不要とする案。ただしリポジトリ外の監査・保持義務の有無は運用者確認を要する。
+
+#### 移行方式の比較
+
+- **A案（推奨）：サービス停止による一括切替。** 新旧server、worker、定期削除、管理操作を停止し全要求の完了または終了を確認したうえ、整合バックアップ→新migration→新releaseの検証→再開。旧イベントは移行時のみ廃止する。既存の単一ホストSQLite方針に整合し、二重書き込み・互換層・追加runtime負荷を要しない。ただしメンテナンス時間が発生する。停止時間は未測定。
+- B案：世代列を先行追加、旧新の認証制御互換を個別設計し段階切替、最後に旧2テーブル廃止。停止時間の軽減余地はあるが、旧処理の再発行/無効化が世代を加算しないため単純な混在運用は不可。二重経路・追加テスト・運用管理が必要。無停止要件が提示されていないため非推奨。
+
+#### A案のデータ変換・実施条件
+
+- 既存User全件に非負signed int64の `recoveryCodeGeneration` を初期0として追加する（Prisma BigInt、必須、DB default 0）。移行はCode発行操作ではなく全過去要求を終了させた後の新方式の起点であるため、既存コードの有無にかかわらず0でよい。旧イベントから発行回数を推定しない。既存Recovery Codeの再発行・無効化、MFA再登録、カウンターリセットは行わない。
+- User既存属性（パスワード、MFA設定/秘密鍵/保留状態、Recovery Codeハッシュ、旧ロック、lastLoginAt等）、MfaLoginAttempt（専用カウンター・ロック・updatedAt）、LoginChallenge（used/expiry含む）、AuthSession（tokenHash/失効/対象Device含む）、その他全Business/同期/画像参照データを維持。自然な期限経過は従来どおりに判定。期限切れ行の削除は当移行の責務外。
+- 廃止対象はMfaAuthEvent / MfaRecoveryRedemptionと従属index、Prismaの該当relationに限定。旧event行を新方式の認証状態に移植しない。旧履歴は復旧用の一貫したDBバックアップにのみ残し、新規の履歴保存テーブル/定期削除ジョブは作らない。DROPは通常の論理的なDB構造廃止であり、媒体やバックアップ上の安全消去を保証するものではない。
+- 過去migrationは改変せず新規1件で実施。現行Userを再構築せず列追加を優先、既存FK設定を維持し、列追加と2 DROPを同一DB transactionにまとめる方向。Prismaの実際のtransaction、失敗時の `_prisma_migrations` 記録、生成ClientのBigIntと物理型は固定依存バージョンで実測確認してからSQLを確定する。対象外のschema差分を混入させない。実DB移行は承認・テスト先行実装・全検証完了後。
+- 移行前：対象DBと旧releaseの実体、既存migration適用状態（現行head）、物理schema、不整合・未完了migrationなし、十分な領域、復旧手順を確認。通常Business Backup/Restoreでは代用しない。全プロセス・GC・Blob変更を止めた整合時点のDB全体（WALの未checkpoint commitも含む）と必要な対応storage/config・旧releaseを復旧可能に保護。DB単体ファイルの無条件コピーや稼働中のWAL削除は禁止。バックアップは秘密情報を含むためアクセス制限、暗号化等既存運用に従い、検証用fixtureやGit・ログへの持出し禁止。復元リハーサルおよび保持/廃棄条件を事前確認。
+- 移行後・公開再開前：Prisma v6のmigrate deploy（本番はrelease管理下で実行、db push/migrate resetは不可）、migrate statusの確認に加え、実schema差分・integrity_check・foreign_key_check・保持属性の比較・新Clientによる読取り確認を行う。認証を書き換えるfixture/caseは隔離DBで検証し、本番データをテスト操作しない。旧版起動を禁止。すべてPASS後だけ公開再開。LoginChallenge GCはMFA/GC境界回帰成立と別途有効化条件を満たすまで無効。
+- 失敗時：公開再開前は新規処理を開始せず停止状態を維持。migration ledgerだけを手動成功扱いしない。実状態を検査の上、整合した事前バックアップと旧releaseを同時に復元し、整合性確認後に旧releaseで再開可能。新releaseで利用者処理を受け付けた後は事前DBへの巻き戻しを通常のrollbackとしない（消費済Code・失効Session・ロックの復活や業務データ喪失のおそれ）。新規処理を止めて現時点を保全し、原則修正版で前方復旧。やむを得ない全体復元は別途管理者判断・認証状態の安全化・データ整合確認を要し、自動実行しない。
+- 参考：SQLite ALTER TABLE（https://sqlite.org/lang_altertable.html）、WAL（https://sqlite.org/wal.html）、Prisma ORM v6 deployment（https://www.prisma.io/docs/orm/v6/prisma-client/deployment/deploy-database-changes-with-prisma-migrate）、CLI reference（https://www.prisma.io/docs/orm/v6/reference/prisma-cli-reference）。
+- 次工程：A/Bの利用者確認後、DB仕様19.8・関連仕様へ確定移行条件を反映し、MFA-RACE-001〜028・MFA-MIG-001〜008の詳細テストケース化へ進む。正式仕様、物理schema、migration、実DB、実装、テスト実測、GC有効化、HLDocS validatorは今回未変更/未実施。GC-R01継続中。
