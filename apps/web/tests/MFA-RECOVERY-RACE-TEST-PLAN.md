@@ -156,9 +156,9 @@ Static inventory at commit `64eabc8840ad8f57a20b6bb95c59a23c7ca71b79`: 232 sourc
 | tests/mfa-race-barrier.mjs and src/server/mfa-race-test-barrier.ts | Adapt test-only synchronization to independent request IDs, post-read boundary, independent release and bounded wait (008–010, 021, 027). |
 | tests/mfa-login-sqlite.integration.mjs, tests/run-mfa-multiprocess-sqlite.mjs, tests/run-mfa-api-sqlite.mjs | Retain independent failure-accounting/API probes; verify against replacement schema and keep lock/restart/contended failure requirements (004, 016, 018). |
 
-### Migration verification design (proposal, pending approval of deployment mode)
+### Migration verification design (approved deployment mode, 2026-12-19)
 
-The recommended mode is a coordinated offline cutover, no mixed old/new runtime. Use the existing apps/web Prisma migration chain and a separate new migration. Do not edit the historical event creation migration, use db push as migration proof, reset the existing database, or apply unrelated schema changes. Apply on disposable fixtures first, not the service DB. Exact migration SQL and detailed cases are deferred.
+The approved mode is a coordinated offline cutover, no mixed old/new runtime. The authoritative migration requirements are DB schema definition section 19.8.1. Use the existing apps/web Prisma migration chain and a separate new migration. Do not edit the historical event creation migration, use db push as migration proof, reset the existing database, or apply unrelated schema changes. Apply on disposable fixtures first, not the service DB. Exact migration SQL and detailed cases are deferred.
 
 | ID | Scenario / expected |
 | --- | --- |
@@ -171,4 +171,4 @@ The recommended mode is a coordinated offline cutover, no mixed old/new runtime.
 | MFA-MIG-007 | On upgraded DB verify a pre-existing unused recovery code succeeds once, an already consumed code cannot be reused, an active lock stays enforced, an existing session remains valid subject to ordinary guards, and reissue increments generation. Run the full race suite on migrated DB as well as on fresh DB. |
 | MFA-MIG-008 | Deployment safety: no mixed-version workers or GC while migration runs; failed post-check blocks reopening; enable LoginChallenge GC only after its independent verification gate. |
 
-The migration decision, evidence and operation restrictions are recorded in the worklog section 21.24. Do not run destructive migration before approval, test-first implementation and successful rehearsal.
+The migration decision and evidence are recorded in worklog sections 21.24–21.25. Approval of the design does not authorize execution on an actual service database. Do not run destructive migration before test-first implementation, successful rehearsal, operator confirmation of external retention requirements and approval of deployment.

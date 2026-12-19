@@ -1355,3 +1355,11 @@ URLは格納しない。
 - 失敗時：公開再開前は新規処理を開始せず停止状態を維持。migration ledgerだけを手動成功扱いしない。実状態を検査の上、整合した事前バックアップと旧releaseを同時に復元し、整合性確認後に旧releaseで再開可能。新releaseで利用者処理を受け付けた後は事前DBへの巻き戻しを通常のrollbackとしない（消費済Code・失効Session・ロックの復活や業務データ喪失のおそれ）。新規処理を止めて現時点を保全し、原則修正版で前方復旧。やむを得ない全体復元は別途管理者判断・認証状態の安全化・データ整合確認を要し、自動実行しない。
 - 参考：SQLite ALTER TABLE（https://sqlite.org/lang_altertable.html）、WAL（https://sqlite.org/wal.html）、Prisma ORM v6 deployment（https://www.prisma.io/docs/orm/v6/prisma-client/deployment/deploy-database-changes-with-prisma-migrate）、CLI reference（https://www.prisma.io/docs/orm/v6/reference/prisma-cli-reference）。
 - 次工程：A/Bの利用者確認後、DB仕様19.8・関連仕様へ確定移行条件を反映し、MFA-RACE-001〜028・MFA-MIG-001〜008の詳細テストケース化へ進む。正式仕様、物理schema、migration、実DB、実装、テスト実測、GC有効化、HLDocS validatorは今回未変更/未実施。GC-R01継続中。
+
+
+### 21.25 旧MFAイベント廃止のDB移行方式確定（2026-12-19、A案承認）
+
+- 利用者のA案承認により21.24のサービス停止・一括切替を採用。新旧runtime混在・二重書き込みなし。既存Userの発行世代0、既存認証状態・業務データ維持、旧2テーブルの条件付き廃止、旧migration保持、公開再開前後の復旧条件を確定。
+- develop `2cfe6f7933cd57c001efaf5e52497ec24a93319d` の最新文書をblob SHA・byte size照合して取得し、DBスキーマ19.8.1へ移行規定を追加、認証API5.2と共通定期削除機構7.2へ参照・関連条件を反映。MFA-RECOVERY-RACE-TEST-PLANの移行方式を承認済みに変更。従来のLoginChallenge GC有効化ゲートは維持する。通常Business Backup/Restoreは変更しない。
+- A案承認は方式の確定であり、実DBへの破壊的移行実施の承認ではない。外部監査・保持要件、実DB状態、実停止時間、Prisma migrationの実挙動は未確認であり、適用前に運用者確認・隔離DB検証・復旧リハーサルを要する。
+- 次工程：MFA-RACE-001〜028とMFA-MIG-001〜008を詳細テストケース化（前提、fixture、操作順、HTTP/DB期待値、検証方法）。既存テスト番号と対応関係を維持する。詳細テスト、テストコード、物理schema/migration、本番実装、実測、実DB移行、GC有効化、HLDocS validatorは未実施。GC-R01継続中。
