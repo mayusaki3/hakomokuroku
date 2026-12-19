@@ -1,0 +1,184 @@
+<!--
+HLDocS:LLM-MANAGED
+doc_id: doc-20261219-080000Z-MFARACEMIG
+lang: ja-JP
+canonical_title: MFA競合・DB移行 詳細テスト仕様
+document_type: testspec
+canonical_document: true
+-->
+
+[目次](../../目次.md) > [テストケース集](../README.md) > ユーザー認証API > MFA競合・DB移行 詳細テスト仕様
+
+# MFA競合・DB移行 詳細テスト仕様
+
+GC-R01の受付時状態・Recovery Code発行世代方式と旧MFAイベント廃止の受入れテストを定義する。既存MFA-RACE番号、MFA-MIG番号および個別APIテスト番号を維持する。各表の副ケースは独立fixtureで実行し、結果には親IDと副ケース名を記録する。本書はテスト仕様であり、合格実績ではない。
+
+## 1. 参照仕様・トレーサビリティ
+
+- [ログイン2段階認証](../../04_API仕様/01_ユーザー認証API/api_auth_login_totp.md)（6、7.1〜7.6、8節）
+- [TOTP有効化](../../04_API仕様/01_ユーザー認証API/api_auth_totp_verify.md)（5、6.7節）、[Recovery Code再発行](../../04_API仕様/01_ユーザー認証API/api_auth_totp_recovery_reissue.md)（5、6.5節）、[TOTP無効化](../../04_API仕様/01_ユーザー認証API/api_auth_totp_disable.md)（5、6.7節）
+- [認証API設計](../../02_アーキテクチャ/80_API_認証.md)（5.1〜5.3節）、[DBスキーマ定義](../../02_アーキテクチャ/40_DBスキーマ定義.md)（19.8、19.8.1節）
+- [共通定期削除機構](../../02_システム仕様/共通/10_定期削除機構.md)（7.1、7.2節）
+- [既存ログイン2段階認証テスト](./api_auth_login_totp_testcases.md)、[競合テスト計画・既存実装対応表](../../../../apps/web/tests/MFA-RECOVERY-RACE-TEST-PLAN.md)
+
+| testcase_id 範囲 | 仕様項目・設計節 |
+|---|---|
+| MFA-RACE-001〜003、005〜017、019〜021 | sec_auth_login_totp_success, sec_auth_login_totp_invalid_code, sec_auth_login_totp_challenge_validation、login/totp 7.4〜7.6 |
+| MFA-RACE-004、018 | sec_auth_login_totp_locked、login/totp 7.2、7.6 |
+| MFA-RACE-022、025、026 | sec_auth_login_totp_challenge_validation, sec_auth_login_totp_locked, sec_auth_login_totp_internal_error、login/totp 7.1、7.6、定期削除7.1 |
+| MFA-RACE-023、024 | sec_auth_totp_verify_success, sec_auth_totp_recovery_reissue_replace, sec_auth_totp_disable_success、DB 19.8 |
+| MFA-RACE-027、028 | sec_auth_login_totp_security、login/totp 6、7.3、7.5、8、競合テスト計画 |
+| MFA-MIG-001〜008 | DB 19.8、19.8.1、認証API5.2、定期削除7.1〜7.2 |
+
+## 2. 共通fixtureと判定規則
+
+### 2.1 略称と前提
+
+- H：隔離SQLite・実HTTP（Next.js build/start）。2H：同一隔離DBを共有する独立した2つのserver process S1/S2。U：単体テスト（状態・例外・時刻・生成値を注入可能なテストfixture）。W：隔離DBの観測trigger/witness。H/WとUは代替関係ではなく、指定された検証層を満たす。
+- 基本fixture：有効User U1、TOTP有効、秘密鍵あり、世代 g=7n、Recovery Code有効セットはRとR2の2件（テスト専用生成値のハッシュ）、Xは一致しない入力、既存User.lockUntil=null、MfaLoginAttempt.failCount（F）=0、lockedUntil（L）=null。別User U2を非対象状態検証用に用意。C1〜C6は同一Userに属する別ID・未使用・5分期限のChallenge。Session基準数0（既存認証済みの管理操作が必要なケースでは既存Sessionを用意し増分で比較）。User.lastLoginAtは初期値を設定。
+- 正しいTOTP/不正TOTPは試験時刻に合わせて生成する。reissue/verify/disableの認証済み操作には専用の正規fixtureを使い、対象要求と別の認証情報を利用する。Code生成値の固定・故障注入等はテスト限定。
+- 時刻tは最終確定基準。Uで固定時刻により厳密な境界を試験、Hでは確定前後のDB時刻範囲と応答を比較する（ロック15分は確定時刻に対する値を範囲または固定時刻で確認）。期限/ロック境界では期限15分の経過とChallenge5分を混同せず有効Challengeを用意する。sleepだけで処理順や境界一致を保証しない。
+- 全テストをrunner自身が作成する使い捨てDBで実施する。独立DB接続による読取りは先行transaction終了後に新たに開始する。状態比較は機密値を外部出力せずメモリ内で実施し、結果には合否のみ記録する。User U2のデータ・Session・カウンター等も変化していないことを確認する。
+
+### 2.2 HTTP・DB共通期待値
+
+| 略記 | HTTP/body | 共通DB・Cookie期待値 |
+|---|---|---|
+| 200（login/totp） | 200、ok=true | 勝者Challenge.used=true、AuthSession増分1、lastLoginAt更新、F=0かつL=null、有効なhk_sessionとhk_device発行。Session tokenは平文保存しない。R経路なら当該Rのみ除去、R2維持。TOTP経路ならCodeセット維持。g維持。 |
+| 400（誤入力） | 400、ok=false、error=auth_failed | Fを1加算（期限到達後の失敗は1から）。5回目は429へ。成功更新・Cookieなし。 |
+| 404 | 404、ok=false、error=not_found | 競合/期限/状態変更による非加算拒否。F/L、Challenge、Session、Code、g、lastLoginAtに当該要求による更新なし、Cookieなし。 |
+| 401 | 401、ok=false、error=unauthorized | 同上。 |
+| 429 | 429、ok=false、error=too_many_attempts | 5回目の確定失敗のみF=5/L=t+15分、既にロック中ならF/L不変。成功更新・Cookieなし。 |
+| 400（不正request） | 400、ok=false、error=invalid_request | 認証状態更新・Cookieなし。 |
+| 500（login/totp） | 500、ok=false、error=internal_error | 最終transaction失敗時は部分更新・Cookieなし。確定後の端末関連付け失敗は7.5の既存補償処理（新Session失効）で区別する。 |
+
+上記はlogin/totp用。verify/reissue/disableのresponseは各API個別仕様に従う（verify/reissue成功の平文Code応答は正規仕様であり禁止しない）。非加算判定は他要求が確定した更新を取り消す意味ではない。外部状態操作を行うケースでは、その操作直後を比較基準とする。既存User.totpFailCountと専用Fは混同しない。
+
+### 2.3 受付・確定順序の制御
+
+1. 受付基準点は整合したDB読み取り。各要求に独立したテストrequest IDを割り当て、同一Challengeでも区別する。受付後バリアはread transaction終了後・final write transaction開始前に配置する。008の受付前制御はこれと区別する。
+2. 両受付済みを確認後、個別/同時に解放。確定順を強制するケースでは第1応答と独立DB読取りを確認してから第2要求を解放する。ファイル作成時刻、client送信順、process時計を確定順の証拠にしない。
+3. Wはrunnerが隔離DBだけに作る観測表とtrigger。カウンターINSERT/UPDATE/DELETE、Challenge claim、Session INSERT等の確定した遷移から失敗と成功の順序を復元する。元transactionのrollbackで観測値もrollbackされることを027で先に保証する。0から0の成功は関連するclaim/Session作成で識別する。単なる更新行数では失敗数を判定しない。初期fixture投入・後処理・外部操作の観測は対象要求の集計から区別する。
+4. バリアは明示的テストmode、loopback、secret、独立ID、有限timeoutを満たす。通常起動で無効であることを027/028で確認する。本番schema、migration、認証判断にWやバリアの情報を使用しない。
+5. 失敗候補の確定順が制御されない場合、Wで失敗が正確に計上されたことを確認する。Wなし反復は別途実施し、計上順の証明の代替にしない。テスト対象の試行がtimeout、予期しない500、未説明の状態差分、観測欠落となった場合はNG。
+6. 反復回数は既存runnerの設定値を明記して実行し、最終の競合ストレス回数は実装検証計画で決める。過去の合格数を再利用しない。
+
+## 3. MFA-RACE 詳細テストケース（28件）
+
+前提は2.1、期待値は2.2、順序制御は2.3を共通適用する。各行の条件差分、操作、期待結果、検証層を満たす。
+
+| testcase_id | 条件 | 手順 | 合否判定 | 層 |
+|---|---|---|---|---|
+| MFA-RACE-001 | 別Challenge・同一Code、両要求受付後に同時解放 | S1/C1・S2/C2にRを送信し、両受付完了を確認して同時解放。 | 200×1、404×1。勝者のみ成功更新、失敗計上0。Rのみ消費、世代g維持、専用カウンター0、未使用Challenge1件、Session増分1。 | 2H+W |
+| MFA-RACE-002 | 受付後消費による敗者の非加算 | 初期F=2、S1/S2両方R受付完了。S1解放→200とDB確定確認→S2解放。 | S1でF=0、S2は404、F=0・L=nullのまま。敗者の更新・Sessionなし。 | 2H+W |
+| MFA-RACE-003 | 消費後の再使用 | S1/C1でR成功を確認後、新規C2でR送信。別試行で同じ使用済みC1にもR送信。 | 第1要求200、第2要求400。各試行で失敗1件、F=1、Session増分1、R復活なし。 | H+W |
+| MFA-RACE-004 | 5回失敗・15分ロック | F=0でXを同一有効Challengeに4回送信、5回目を時刻tで確定。ロック中に正解RとXおよびパスワードloginを試行。L直前・一致時刻は新規有効Challengeを用意。 | 1〜4回400・F=1〜4、5回目429・F=5、L=t+15分。ロック中login/totpは429、password login拒否、F/L不変。L到達後のXは400・F=1。認証成功更新なし。 | H+W/U |
+| MFA-RACE-005 | 無関係な誤入力と正解の競合 | S1/C1のRとS2/C2のXを両方受付。同時解放、別fixtureでX→R・R→Xの順にも解放。 | R=200、X=400、失敗確定1件。X→RならF=0、R→XならF=1。Rのみ消費、世代維持、Session1、XのChallenge未使用。 | 2H+W |
+| MFA-RACE-006 | 再起動後の消費済みCode | C1/Rを200とDB確定確認。S1/S2を停止し同一DB・新process起動、C2/Rを送信。 | 400、F=1、Session増分は初回の1件のみ。R消費状態・世代を維持。 | 2H+W |
+| MFA-RACE-007 | 複数process双方の勝者 | 001のfixtureで両方受付後S1→S2を解放、別fixtureでS2→S1を解放、さらに同時解放。 | どちらが勝っても200/404各1、F=0、R消費1、Session1、勝者のみChallenge使用、例外500なし。 | 2H+W |
+| MFA-RACE-008 | HTTP送信重複・受付基準点は後 | S2/C2/RのHTTP送信済み状態で、テスト専用の受付前制御により整合読み取り開始を止める。S1/C1/Rを受付・完了させDB確定確認後、S2の読み取り許可。 | S1=200、S2=400、F=1、失敗1件。HTTP送信順やreadyファイル時刻による分類禁止。 | 2H+W |
+| MFA-RACE-009 | 両方受付完了バリア | S1/C1・S2/C2がR有効な同一世代を読んだ後、読み取りtransactionを終了して両方待機。確認後同時解放。 | 200/404各1、F=0、失敗0、R消費1。バリアの時点・独立request IDを証明。 | 2H+W |
+| MFA-RACE-010 | 正解・誤入力の同一バリア | RとXの別Challengeを両方受付、同時解放。受付時有効/無効を試験fixtureから確定。 | R=200、X=400、Wで失敗確定1件と成功1件、順序に応じF=0または1。単なる最終Fの範囲判定は不可。 | 2H+W |
+| MFA-RACE-011 | 誤入力を先に確定 | R/X両方受付、Xを解放し400→独立読取りF=1→Rを解放し200。 | 中間F=1、L=null、未使用2、R残存、Session0。最終F=0、R除去、Session1、Wで失敗→成功順。 | 2H+W |
+| MFA-RACE-012 | 正常ログインを先に確定 | R/X両方受付、Rを解放し200→独立読取りF=0→Xを解放し400。 | 中間F=0、Session1、Rなし。最終F=1、L=null、Session1のまま、Wで成功→失敗順。 | 2H+W |
+| MFA-RACE-013 | 無制御の確定順序・欠落検出 | R/X両受付後同時解放。Wありで反復、Wなしでも反復。 | Wありは失敗1件・成功1件を必須とし、順序から算出するFと実Fが一致。Wなしは成功1件・400/200・F∈{0,1}と整合検査のみ、単独で計上証明としない。 | 2H+W/H |
+| MFA-RACE-014 | 同一有効Codeの良性重複 | 両要求有効Rで受付、勝者の消費確定後に敗者の書込みを解放。別fixtureで両方同時解放。 | 敗者404・非加算・非リセット。勝者200、Session1、R消費1、世代不変。 | 2H+W |
+| MFA-RACE-015 | 消費確定後に初めて受付 | R成功後、独立接続でR不存在確認。S2新規request/C2を初めて受付。 | 400、失敗1件、F=1。以前の受付・消費時刻に関係なく再使用免除なし。 | 2H+W |
+| MFA-RACE-016 | SQLite競合・プロセス再起動 | 制御受付済みR/RおよびR/Xに別接続の一時書込み競合を加える。有限の競合を解除して結果確認。別試行で未確定書込み中のworker終了→DB復旧確認→再起動・新規要求。 | 通常競合解消時は001/013同等、予期せぬ500・二重成功・失敗漏れなし。終了した未COMMIT transactionは痕跡なし（W含む）。COMMIT済み状態は維持、再起動後の再使用は006。終了要求のHTTP成功は要求しない。 | 2H+W/H |
+| MFA-RACE-017 | 無関係Codeが発行セット変更と重複 | RとXを受付、R消費確定→X解放。別fixtureでX受付→正規再発行（Xは新セットにも含まない）→X解放。 | 全前段ガード正常ならXは400、失敗1件。時刻・別Code消費・世代変更だけで免除しない。R成功時Session1、再発行時は増分なし。 | 2H+W |
+| MFA-RACE-018 | 5失敗と成功の確定順 | 6要求（X×5、R×1）をF=0で別Challengeに受付し、(a) X5→R、(b) X3→R→X2、(c) R→X5 の順に1つずつ解放・DB確認。 | (a) Xは400×4/429、Rは429、F=5/L=t+15分、Session0。(b) 400×5・200、F推移1,2,3,0,1,2、L=null、Session1。(c) 200→400×4→429、F=5/L=t+15分、Session1。追加要求中はF/L不変。 | 2H+W |
+| MFA-RACE-019 | 世代変更・同一Code再出現（ABA） | R有効gで受付・停止。別の認証済み操作で再発行を成功させ、テスト専用生成fixtureにより新10件に同一Rを含める。g+1確認して旧要求解放。別fixtureで新セットにRなし。 | 再発行200、旧要求404・非加算。新セット・g+1保持、Rが再出現していても旧要求は消費不可、Session/Challenge/lastLoginAt不変（再発行確定後との比較）。 | 2H+U/W |
+| MFA-RACE-020 | 受付時無効Codeが再発行で出現 | X無効gで受付。認証済み再発行をX含む10件で成功させg+1確認、旧要求解放。 | 400、F+1、Xを含む新セット・g+1保持、Challenge未使用、Session増分0。 | 2H+U/W |
+| MFA-RACE-021 | 同一Challenge競合 | (a) C1/Rを独立IDで2要求受付し同時解放。(b) 同一C1にR/Xを受付、Rを先に確定→X解放。(c) 受付時からusedのC1に正しいTOTPのみ、別fixtureで消費済みR送信、さらに別fixtureで未消費のR2送信。 | (a) 200/404各1、F=0、Session1。(b) 200/400、F=1、Session1。(c) TOTPのみ404非加算、R再使用と未消費R2を使用済みChallengeへ送る要求はいずれも400失敗1、追加成功・R2消費なし。全て世代維持。 | 2H+W |
+| MFA-RACE-022 | 最終ガード・優先順位 | 後述のガード表の各条件を、R/TOTP成功候補とX失敗候補の受付直後に別接続で成立させ、確定確認後に解放。受付時成立の単独条件も試験。 | ガード表に一致。外部変更後のsnapshotから対象要求による追加更新なし。不要な後続判定呼出なし（単体）。 | 2H+U |
+| MFA-RACE-023 | 発行世代の正常更新範囲 | 独立fixture：新規User作成→setup→verify→reissue→通常R消費→最後のR消費→disable（残数0、正規TOTP）; 別fixtureで残存ありdisable（TOTP/Recovery Code各）。通常設定更新・参照・TOTP login・再起動も実行。 | 新規0、setup維持、verify200/10件で+1、reissue200/10件で+1、各消費200で維持、disable204空body・Code=null・MFA設定無効で+1。単体消費と全失効を区別。失敗操作は世代維持。独立全無効化APIは未実装のため将来経路の適用要件として保留。 | H+U |
+| MFA-RACE-024 | int64境界・原子性 | 各操作の正常前提を準備しg=MAX-1でverify/reissue/disable各を実行、その直前/直後状態を比較。別fixtureでg=MAXで各操作を試行。MAXで通常R消費も実行。 | MAX-1→MAXは正常、MAXから加算する操作は500（verify/reissue internal_error、disableは仕様5.7の500）、成功Code返却なし、関連属性すべて不変。R消費は200、g=MAX維持。型・値をNumberへ丸めない。 | H+U |
+| MFA-RACE-025 | 最終transactionの再試行・ロールバック | 成功/失敗候補別に、書込み後COMMIT前の例外でrollbackを強制。回復可能な一時競合では再試行前にR消費/再発行/期限到達を別transactionで確定する副ケース。回復不能例外も試験。 | rollbackした書込み/W行なし、再試行の受付情報不変。最終条件に応じ200、400、404、429、確定成功または失敗は最大1回。回復不能例外500 internal_error、部分更新・Cookieなし。 | 2H+U/W |
+| MFA-RACE-026 | 期限・GC境界 | 後述の期限表に従い、期限直前・一致・後、used/unused、行残存/GC削除済、再試行で期限到達を組合せる。 | 期限内used行保持、期限到達後の行だけ削除、成功/失敗候補とも期限到達後404・非加算。GC有無で応答差なし。 | 2H+U/W |
+| MFA-RACE-027 | 観測機構の自己検証 | 隔離DB上でcounter INSERT/UPDATE/DELETE・0→0の成功更新、Challenge claim/Session INSERTをCOMMIT。別transactionで同操作をROLLBACK、2processで確定順を変える。観測なしDBと通常起動も確認。 | 全対象遷移が順序付きで観測される。成功はSession/claim等で識別、失敗は確定した加算のみ。rollback痕跡0、観測なしschemaおよび通常設定で観測table/trigger・barrierの有効化なし。 | W+2H |
+| MFA-RACE-028 | 応答・情報露出・既存契約 | 後述の応答表・ガード表を実行。両認証情報を指定してTOTP優先（TOTP正解/R有効、TOTP誤り/R有効）、端末関連付け失敗の既存回帰を追加確認。通常起動へテスト制御headerを送る。 | 応答表のstatus/body/Cookieと一致。TOTP成功時R維持、TOTP失敗/R有効ならR消費成功。端末関連付け失敗時新Session失効・Cookieなし（成功transaction自体と区別）。秘密/世代/判定内訳の新規露出なし、通常起動で外部headerによる停止/認証結果変更なし。 | H+U |
+
+### 3.1 MFA-RACE-022 最終ガード詳細
+
+各行を受付後の状態変更と可能な受付時状態の双方で検証。受付後変更では両候補が停止済みであることを確認してから状態を更新する。最終時刻を基準とし、後段判定を呼ばないことはUで確認する。
+
+| 副ケース | 最終時の状態 | 期待応答 |
+|---|---|---|
+| A | Challengeを削除 | 404 |
+| B | Challenge.expiresAt=t（期限一致）または過去 | 404 |
+| C | Challengeは存在、対応Userが不存在 | 401 |
+| D | isActive=false | 401 |
+| E | totpEnabled=false | 401 |
+| F | totpSecretEncなし | 401 |
+| G | MFA有効・秘密鍵あり、totpSecretEncが受付時と異なる | 404 |
+| H | User.lockUntil>t | 401 |
+| I | 専用L>t | 429（既存ロックでF/L不変） |
+| J | Challenge不存在/期限到達とUser/MFA/ロック拒否条件が同時に成立 | 404（Challenge優先） |
+| K | User/MFA不正とロック成立 | 401（User/MFA優先、Uで後段未実行確認） |
+| L | 秘密鍵変更と両ロック成立 | 404（設定変更優先） |
+| M | 旧ロックと専用ロック両方成立 | 401（旧ロック優先） |
+| N | 専用ロックと受付後のCode消費/Challenge使用が同時成立 | 429（専用ロック優先） |
+| O | User.lockUntilまたはLがちょうどt（他の拒否条件なし） | ロック単独では拒否しない。正解200、誤入力400。専用期限到達後のF=1。 |
+
+CでUser削除のCASCADEにより既存従属データが消える場合は、削除確定後の状態を比較基準とし、その結果を当該認証要求の副作用と誤判定しない。G/Lは受付後変更のみ（受付時との差異が必要）。複合条件は実DBで再現できる範囲をH、不可能な状態はUで明示して検証する。
+
+### 3.2 MFA-RACE-026 期限とGC詳細
+
+GC対象はexpiresAt<=nowの行のみ。バッチ・リースについては共通定期削除機構の詳細検証に従う。次の再現条件を固定時刻または制御した境界で確認する。
+
+| 副ケース | 条件・操作 | 期待結果 |
+|---|---|---|
+| A | t=expiresAtより直前、未使用/使用済み各行を対象にGCを呼ぶ | いずれも残存。未使用の正解なら200。 |
+| B | t=expiresAtおよび直後、未使用/使用済み各行をGC対象とする | 期限到達行のみ削除。他の期限内行は保持。 |
+| C | 受付時点で期限切れ（行あり/行なし） | 正解/誤入力とも404・非加算。 |
+| D | 受付終了t0<expiry、最終判定t=expiry | R/TOTP成功候補、誤入力候補とも行残存時404・非加算。 |
+| E | Dの途中にGCが先行確定し行を削除 | Dと同じ応答・認証更新なし。 |
+| F | 最終transactionが再試行となり、再試行時に期限到達（GC前後） | 404・非加算。rollbackされた更新・観測値なし。 |
+| G | GCと最終判定を競合させ、期限前の成功/失敗確定→期限後GCの順も試験 | 期限前は通常結果を確定、期限後は行のみ削除。既存Session・専用F/L・gにGC由来の変化なし。 |
+
+### 3.3 MFA-RACE-028 応答と回帰詳細
+
+2.2の応答をそのまま比較する。400/404の違いは承認済み契約であり、新たなコード妥当性や履歴説明を付加しない。以下の副ケースを実施する。
+
+- 不正Content-Type/JSON、必須値欠落（400 invalid_request）、正解TOTPまたはR（200）、未ロック誤入力（400 auth_failed）、非加算競合/期限（404）、User/MFA/旧ロック（401）、失敗閾値/専用ロック（429）、予期しない内部例外（500）。Cookieの有無、bodyの既存keyとerror値を比較する。
+- 受付時使用済みChallengeのTOTPのみ要求（404・非加算）と、Recovery Codeを伴う使用済みChallengeの再使用（消費済みR/未消費R2とも前段拒否条件がなければ400・加算、追加消費なし）を区別する。
+- TOTPが有効かつRも有効：TOTP優先で200、R残存。TOTP不正かつR有効：200、Rのみ消費。正規化/形式不正は既存個別APIテストを維持する。
+- GenerationをAPI応答・ログへ追加しない。Code/ハッシュ/秘密鍵/Session token、受付証拠、内部判定理由をエラー・観測ログへ出さない。正規のverify/reissue成功時のCode応答、正規Cookie発行は例外として維持する。
+- 端末関連付け失敗時は新Sessionを失効しCookieを発行しない。MFAカウンターに追加の失敗を計上しない。通常起動設定でテスト用headerを送っても停止せず認証判定が変わらないことを確認。
+
+## 4. MFA-MIG 詳細テストケース（8件）
+
+### 4.1 既存DB fixture M
+
+現行headのPrisma migration履歴（10件、最終 `20261025055330`）を改変せず適用する。テスト内で旧schema用のfixture/Clientと新schema用Clientを分離する。実DBの複製や実利用者の機密データは使用しない。
+
+- User：MFA有効かつ未使用R・R2を保持、MFA有効でコード空、MFA無効でnull、pending設定あり、旧ロック中、専用ロック中の複数User。TOTP秘密鍵、保留時刻、パスワードhash、既存User.totpFailCount、lockUntil等に区別可能な合成値。
+- MfaLoginAttempt：F=0、1〜4、5と未来L、期限到達済みL、行なしを含める。
+- LoginChallenge：期限内の未使用・使用済み、期限到達済みの未使用・使用済み。AuthSession：有効・失効・期限切れ、Device有/無。Userごとの関連IDを保持する。
+- 旧2テーブル：消費済み旧Codeに関するadmission/redemption/failure等の合成履歴（旧定義に適合）。既存有効Codeセットに消費済み旧Codeを含めない。
+- その他：現行schemaの業務/同期/画像参照の代表行を各保持対象テーブルに投入可能な範囲で用意し、未使用テーブルも空行集合・schema維持を確認。全行・既存列・関係・型・NULL・日時・JSONを順序正規化し比較する。旧2テーブルと新世代列、migration追加記録だけ除外規則を明示する。
+- migration verificationは `migrate deploy` と実schema inspectionで行い、db push/resetは合格根拠にしない。旧releaseおよび新releaseのClientを混在起動しない。未適用/不明なschema差分は隠さずNGまたは事前条件未成立として報告。
+
+### 4.2 個別ケース
+
+| testcase_id | 条件 | 手順 | 合否判定 |
+|---|---|---|---|
+| MFA-MIG-001 | 新規DB・全migration | 空の隔離DBを作成。現行までの全migration＋新migrationをmigrate deploy、Client generate。新規User作成（generation未指定）。 | 全migration成功、status整合・未適用なし。User列の必須/DB default 0/BigInt、読取り0n、旧2table・従属index・relation・観測artifactなし。integrity/foreign_key_check合格。 |
+| MFA-MIG-002 | 既存DBデータ保持 | 現行headの10 migrationを適用した隔離DBを用意。後述のM fixtureを投入、全保持対象を型保持でsnapshot。新migration適用、再読取り比較。 | 既存全Userのg=0n、保持対象の行集合・全既存値・参照関係が一致。旧2tableのみ廃止、MFA再登録/再発行/失敗リセットなし。 |
+| MFA-MIG-003 | 物理schema・制約の差分 | 002の適用前後でsqlite_schema、table_info、index_list/index_info、foreign_key_list、sqlite_sequence、migration ledgerを取得し比較。実DBに対しintegrity_check、foreign_key_check、migrate status。 | 許容差分：世代列、旧2table/従属index/対応sequence、migration ledgerの新規成功記録のみ。保持対象の制約・index・sequence値一致。integrity_check=ok、FK違反0、status整合。Prisma schemaと生成Clientも整合。 |
+| MFA-MIG-004 | 再実行・世代の維持 | 002成功後、隔離DBのUserに正規再発行またはfixtureでg=7nを設定。全保持状態とledgerをsnapshot、同じmigration一式でmigrate deployを再実行。 | 未適用なし、追加適用0、g=7nを含め全保持データ・ledger不変。旧table再作成なし。 |
+| MFA-MIG-005 | 途中失敗・中断 | 002相当の独立DBを各副ケースで用意。世代列追加直後、旧table各DROP直後、DB COMMITとmigration ledgerの更新境界で、故障注入/実行process終了を試験。DB復旧後にschema、全保持状態、ledgerを検査。 | DDLの中間状態も記録し、成功なら完了構造・台帳整合、失敗なら停止継続。原子的DDL rollbackかDB全体の整合復元を検証する。部分適用・台帳だけ成功扱いで公開しない。全回復後に002/003を再実行。 |
+| MFA-MIG-006 | 公開前復旧・公開後の巻戻し禁止 | 移行前に完全なDB/必要storage/config/旧releaseを保全（WAL構成では確定済み未checkpoint変更をfixtureに含める）。migration後に公開前故障を模擬し、旧releaseと整合復元。別fixtureでは公開後にR消費、Session revoke、失敗加算、Business更新を確定して障害シナリオを演習。 | 公開前は移行前snapshot・schema・ledger一致、旧release読取り正常、旧要求再開なし。公開後は受付停止・現時点保護・原則前方復旧となり旧DB自動復元なし。修正版再開後もR消費、Session revoke、失敗/Business更新を維持。 |
+| MFA-MIG-007 | 移行済みDBの認証動作 | M fixtureのロックなしUserで移行前残存Rを1回使用→再使用、新規有効Challengeで移行前消費済み旧Codeも送信。別ロックUser、既存Session、新規再発行を試験。fresh/migrated両DBでRACEの適用可能な全ケースを実行。 | R初回200、再使用400、旧Code再使用400（各前段ガード正常、Fは1→2）、既存ロック中429・延長なし、既存有効Sessionの通常認証維持、再発行200/g=1。新方式回帰で全PASS（明示未実装経路は別記）。 |
+| MFA-MIG-008 | 一括切替の運用gate | 隔離release環境で受付/worker/GC/管理書込みを停止し全処理終了を確認、バックアップ→migration→新release読取り検証。別試行で旧process残存、監査条件未確認、整合検査失敗、GC検証未成立を個々に模擬。 | 旧新同時稼働なし。前提不成立ならmigration/公開を適切な段階で禁止、保持要件・実施承認未確認なら実DB適用禁止。公開再開後もGCは独立gateを満たすまで無効。正常経路のみ公開可。 |
+
+## 5. 実行・記録・合格条件
+
+- 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
+- 既存単体テスト番号とAPI/device/sessionの回帰を維持。対象単体のStatements/Branches/Functions/Linesは100%を要求し、除外やskipで達成したと扱わない。実HTTP、実DB、observerあり/なし、fresh/migratedの適用範囲と回数を別記する。
+- 結果はID、副ケース、fixture版、対象commit、環境、検証層、実行数、PASS/FAIL/未実施、根拠（機密を含まない状態比較結果・応答種別・順序）、失敗原因、再テスト結果を記録する。未実施/未対応をPASSとしない。未実装の独立全無効化経路など本版に存在しない対象は適用対象外の根拠を記載する。
+- 本書の合格だけで実DBを自動移行しない。DB 19.8.1の運用者確認・復旧リハーサル・実行承認を要する。LoginChallenge GCは独立した期限・競合および共通GC検証を満たすまで有効化しない。
+
+---
+
+[目次](../../目次.md) > [テストケース集](../README.md) > ユーザー認証API > MFA競合・DB移行 詳細テスト仕様

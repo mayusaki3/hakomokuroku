@@ -12,7 +12,8 @@ canonical_document: true
 # TOTP 有効化確認テスト仕様（POST /api/auth/totp/verify）
 
 本書は、TOTP 有効化確認 API（POST /api/auth/totp/verify）のテスト仕様を定義する。  
-apps/web/tests/api.auth.totp.verify.spec.ts の 23 テストを正とする。
+apps/web/tests/api.auth.totp.verify.spec.ts の 23 テストを従来の回帰検証として維持する。  
+発行世代の正常更新・上限拒否・原子的rollbackは[MFA競合・DB移行 詳細テスト仕様](./mfa_race_migration_testcases.md)（MFA-RACE-019〜020、023〜025の該当範囲）に従う。
 
 ---
 
@@ -190,12 +191,14 @@ apps/web/tests/api.auth.totp.verify.spec.ts の 23 テストを正とする。
 pnpm -C apps/web exec vitest --run
 ```
 
-期待結果:
+旧検証時の件数（参考。現行の合格条件ではない）:
 
 ```text
 Test Files  22 passed
 Tests       218 passed
 ```
+
+実際の件数、失敗、未実施、対象単体100% coverageの結果を記録する。
 
 ---
 

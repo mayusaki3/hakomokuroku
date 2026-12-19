@@ -1363,3 +1363,11 @@ URLは格納しない。
 - develop `2cfe6f7933cd57c001efaf5e52497ec24a93319d` の最新文書をblob SHA・byte size照合して取得し、DBスキーマ19.8.1へ移行規定を追加、認証API5.2と共通定期削除機構7.2へ参照・関連条件を反映。MFA-RECOVERY-RACE-TEST-PLANの移行方式を承認済みに変更。従来のLoginChallenge GC有効化ゲートは維持する。通常Business Backup/Restoreは変更しない。
 - A案承認は方式の確定であり、実DBへの破壊的移行実施の承認ではない。外部監査・保持要件、実DB状態、実停止時間、Prisma migrationの実挙動は未確認であり、適用前に運用者確認・隔離DB検証・復旧リハーサルを要する。
 - 次工程：MFA-RACE-001〜028とMFA-MIG-001〜008を詳細テストケース化（前提、fixture、操作順、HTTP/DB期待値、検証方法）。既存テスト番号と対応関係を維持する。詳細テスト、テストコード、物理schema/migration、本番実装、実測、実DB移行、GC有効化、HLDocS validatorは未実施。GC-R01継続中。
+
+
+### 21.26 MFA競合・DB移行 詳細テストケース化（2026-12-19）
+
+- develop `e0e26936513996249c9514d1afda8fe3d3f64938` の最新版API・DB・GC仕様、従来の個別テスト仕様および競合・移行計画をcommit指定で取得しblob SHA・byte sizeを照合。既存番号を保持した詳細テスト仕様 `docs/ja-JP/05_テストケース集/01_ユーザー認証API/mfa_race_migration_testcases.md` を追加した。MFA-RACE-001〜028、MFA-MIG-001〜008の36件に条件・操作順・HTTP/DB期待値・検証層を定義。最終ガード、期限/GC境界、応答と秘密情報露出、移行前fixture、検証結果の記録条件を補足した。副ケースは親IDを維持し個別に結果を記録する。
+- 既存ログインテストTC-04/TC-12の使用済みChallenge条件をTOTPのみの非加算拒否に限定し、Recovery Code再使用判定を新詳細仕様へ接続。verify/reissue/disableの既存番号・回帰検証は維持し発行世代テストを参照。テスト目次、個別login/totp仕様9節、旧競合テスト計画にも参照を追加。API契約・DB移行方式は変更していない。
+- 適用上の明示事項：独立した全無効化APIは未実装で、その経路は将来の適用要件として記録。対象単体100% coverageを要求、実DB/実HTTP・observerあり/なし・fresh/migratedの実測を別記する。実行回数は既存runner設定と後続の実装検証計画に従う。実行結果はまだない。
+- 次工程：テスト専用ハーネス・観測機構（MFA-RACE-027を先行）のテスト実装設計とテストコード整備。既存イベント依存テストの対応表を利用し、実装先行を避ける。詳細仕様は作成済み、テストコード・本番schema/migration・本番実装・実測・実DB移行・GC有効化・HLDocS validatorは未実施。GC-R01継続中。

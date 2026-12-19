@@ -172,3 +172,8 @@ The approved mode is a coordinated offline cutover, no mixed old/new runtime. Th
 | MFA-MIG-008 | Deployment safety: no mixed-version workers or GC while migration runs; failed post-check blocks reopening; enable LoginChallenge GC only after its independent verification gate. |
 
 The migration decision and evidence are recorded in worklog sections 21.24–21.25. Approval of the design does not authorize execution on an actual service database. Do not run destructive migration before test-first implementation, successful rehearsal, operator confirmation of external retention requirements and approval of deployment.
+
+
+### Detailed testcase specification (2026-12-19)
+
+[MFA race and DB migration detailed test specification (ja-JP)](../../../docs/ja-JP/05_テストケース集/01_ユーザー認証API/mfa_race_migration_testcases.md) defines the fixtures, request ordering, response/state assertions, guard and expiry matrices, and migration verification for MFA-RACE-001–028 and MFA-MIG-001–008. Retain the existing numbered API tests and legacy dependency mapping. This completes the detailed documentation step, not test implementation or test execution. Follow the specification and verify the test harness before modifying production code.

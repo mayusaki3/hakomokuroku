@@ -98,7 +98,7 @@ canonical_document: true
 
 - challenge 不存在
 - challenge 期限切れ
-- challenge 使用済み
+- challenge 使用済み（TOTPのみの要求。Recovery Codeを伴う再使用は別途検証）
 
 #### 期待結果
 
@@ -172,7 +172,9 @@ canonical_document: true
 | AUTH_LOGIN_TOTP-TC-09 | Recovery Codeを誤入力した後、正しいコードで成功 | 誤入力は失敗回数に計上。成功はコードを一度だけ消費し、専用カウンターをリセット |
 | AUTH_LOGIN_TOTP-TC-10 | 同一Userの複数challengeから失敗リクエストを並行送信 | 加算漏れ・ロック閾値回避なし。DB更新は競合安全 |
 | AUTH_LOGIN_TOTP-TC-11 | 失敗1～4回の後、正しいTOTPで成功 | challenge消費とAuthSession作成が成功し、専用failCount=0、lockedUntil=null |
-| AUTH_LOGIN_TOTP-TC-12 | 不正JSON、存在しない・期限切れ・使用済みchallenge、端末関連付け失敗 | MFA失敗回数に計上しない。端末関連付け失敗時に新sessionを失効 |
+| AUTH_LOGIN_TOTP-TC-12 | 不正JSON、存在しない・期限切れchallenge、使用済みchallengeへのTOTPのみの要求、端末関連付け失敗 | MFA失敗回数に計上しない。端末関連付け失敗時に新sessionを失効 |
+
+受付時状態・発行世代方式の競合、使用済みChallengeへのRecovery Code再使用、最終判定、移行の詳細は[MFA競合・DB移行 詳細テスト仕様](./mfa_race_migration_testcases.md)（MFA-RACE-001〜028、MFA-MIG-001〜008）に従う。既存番号は維持する。
 
 追加の回帰検証: `/api/auth/totp/verify` および `/api/auth/totp/disable` はMFAログイン専用カウンターを変更しない。既存 `User.lockUntil` は従来どおり別途判定する。セッションCookieはMFA完了前に発行しない。
 

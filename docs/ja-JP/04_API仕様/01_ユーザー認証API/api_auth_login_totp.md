@@ -267,8 +267,8 @@ Content-Type: application/json
 - 現行実装にはMfaLoginAttemptによる専用ロックが存在する。受付時状態と発行世代による競合判定への変更、および失敗計上時のChallenge存在・期限の再確認（7.1）は未実装。定期削除の有効化前に期限到達・物理削除との競合を検証する。
 - 7.6節の共通最終判定は未実装。現行実装はUser不存在・inactive・TOTP未有効/秘密鍵なし・`User.lockUntil` を401 `unauthorized` として扱う。この応答は第6.4・6.6節の目標契約と一致するが、最終判定時の再確認は未実装。500は `internal_error` を返す。
 - 旧VitestはSyncTokenのモックを含み、現行 `AuthSession` と端末Cookieの検証へ更新が必要。
-- 発行世代追加および旧認証制御イベントの移行は別途設計する。
-- テスト仕様: [ログイン2段階認証テスト仕様](../../05_テストケース集/01_ユーザー認証API/api_auth_login_totp_testcases.md)。
+- 発行世代追加および旧認証制御イベントの移行は[DBスキーマ定義](../../02_アーキテクチャ/40_DBスキーマ定義.md)第19.8.1節に従う。実装・実DB移行前に競合・移行テストを成立させる。
+- テスト仕様: [ログイン2段階認証テスト仕様](../../05_テストケース集/01_ユーザー認証API/api_auth_login_totp_testcases.md)、[MFA競合・DB移行 詳細テスト仕様](../../05_テストケース集/01_ユーザー認証API/mfa_race_migration_testcases.md)。
 - 設計根拠: `LLM_WORKSPACE/Worklog/mfa-login-attempt-model-20261013.md`。
 
 ---
