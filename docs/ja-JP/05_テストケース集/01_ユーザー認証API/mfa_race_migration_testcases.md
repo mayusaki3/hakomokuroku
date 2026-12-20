@@ -146,6 +146,39 @@ GC対象はexpiresAt<=nowの行のみ。バッチ・リースについては共�
 - GenerationをAPI応答・ログへ追加しない。Code/ハッシュ/秘密鍵/Session token、受付証拠、内部判定理由をエラー・観測ログへ出さない。正規のverify/reissue成功時のCode応答、正規Cookie発行は例外として維持する。
 - 端末関連付け失敗時は新Sessionを失効しCookieを発行しない。MFAカウンターに追加の失敗を計上しない。通常起動設定でテスト用headerを送っても停止せず認証判定が変わらないことを確認。
 
+### 3.4 MFA-RACE-027 独立ハーネス自己テスト（先行実装）
+
+本番routeに接続する前に、以下の副ケースを独立実行する。親IDの合格は、本番実装後に実HTTPの受付基準点、通常起動時の無効化およびPrisma接続による観測を併せて検証するまで確定しない。
+
+| 副ケースID | 条件・操作 | 合否判定 |
+|---|---|---|
+| MFA-RACE-027-B01 | 2つのNode processを起動し独立IDで待機、Bのみ解放後Aを解放 | 両ready以前に解放せず、Bのみ先に終了、Aは後から終了 |
+| MFA-RACE-027-B02 | 2要求待機後、両方を解放 | 両方完了、IDごとに独立 |
+| MFA-RACE-027-B03 | 不正ID・重複/空IDリスト・不正timeout | 拒否、制御ファイル作成なし |
+| MFA-RACE-027-B04 | 未ready解放、ready/release重複、待機timeout | 先行解放・重複を拒否、有限時間で失敗 |
+| MFA-RACE-027-W01 | DELETE/WALそれぞれでcounter INSERT/UPDATE/DELETE、lock変更、0→0 reset、Challenge claim、Session INSERTを確定 | 順序、old/new count/lock、合成ID一致、同一used値更新で余分なclaimなし、秘密値・token保存なし |
+| MFA-RACE-027-W02 | DELETE/WALそれぞれでcounter・claim・Session INSERTを未確定状態からrollback | 別接続から未確定観測不可、rollback後のstate/witness不変、その後の確定更新のみ観測 |
+| MFA-RACE-027-W03 | DELETE/WAL、failure先・success先・同時解放、成功内reset順序2種（計12副試行）を独立processで実行 | 確定順に整合する失敗1・成功1、途中状態と最終F一致、成功transactionの観測が他writeと混在しない |
+| MFA-RACE-027-W04 | 既存migrationのみ適用し観測SQL未導入のDBで処理 | 観測table/triggerなし、通常更新可能 |
+| MFA-RACE-027-W05 | counter行なしの成功、ロック状態からF=5→1・lock解除の合成更新 | 前者はclaim/sessionで観測、後者はold/new count/lockを欠落なく観測 |
+
+ファイルは `apps/web/tests/mfa-controlled-barrier.mjs`（テスト専用controller・participant simulator）、`mfa-controlled-barrier.selftest.mjs`、`fixtures/mfa-race-witness.sql`、`check_mfa_witness_selftest.py`。既存バリアは旧方式の回帰として維持する。SQLファイルは `-- @statement` 区切りの各DDLを将来Prisma runnerから個別実行可能とする（trigger内のsemicolonを文区切りにしない）。runner所有の新規隔離DB以外へ導入しない。ファイル順序を受付または確定順序の証明に使用しない。
+
+リポジトリルートから実行する。
+
+```powershell
+node --test apps/web/tests/mfa-controlled-barrier.selftest.mjs
+python apps/web/tests/check_mfa_witness_selftest.py
+```
+
+Node 24のcoverage閾値付き実行例：
+
+```powershell
+node --experimental-test-coverage --test-coverage-include="**/mfa-controlled-barrier.mjs" --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test apps/web/tests/mfa-controlled-barrier.selftest.mjs
+```
+
+Python自己テストは標準sqlite3を使い、既存migration SQLを使い捨てDBに順次適用する。Prisma migration ledgerの検証ではなく、観測SQLの実DB検証である。テストケースは旧方式および新方式の対象table共通列を使用する。成功・失敗の合成更新は認証処理の再実装ではない。新schema/Prisma・実HTTPへの接続は後工程で検証する。
+
 ## 4. MFA-MIG 詳細テストケース（8件）
 
 ### 4.1 既存DB fixture M

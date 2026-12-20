@@ -177,3 +177,17 @@ The migration decision and evidence are recorded in worklog sections 21.24–21.
 ### Detailed testcase specification (2026-12-19)
 
 [MFA race and DB migration detailed test specification (ja-JP)](../../../docs/ja-JP/05_テストケース集/01_ユーザー認証API/mfa_race_migration_testcases.md) defines the fixtures, request ordering, response/state assertions, guard and expiry matrices, and migration verification for MFA-RACE-001–028 and MFA-MIG-001–008. Retain the existing numbered API tests and legacy dependency mapping. This completes the detailed documentation step, not test implementation or test execution. Follow the specification and verify the test harness before modifying production code.
+
+
+### Observer and controller self-test (2026-12-21)
+
+The test-only controller `mfa-controlled-barrier.mjs` uses unique request IDs, explicit per-request release, exclusive ready/release files and bounded monotonic timeout. Its participant is a simulator, not a route hook. The previous barrier remains unchanged until integration. `fixtures/mfa-race-witness.sql` is shared SQL for installing a witness on a runner-owned disposable database only; split on the exact `-- @statement` separator, never on trigger-body semicolons. Counter transitions, challenge claims and session inserts are observed without collecting credentials. Interpret the trace together with controlled admissions and independent state reads; it is not an admission log or a complete authentication classifier.
+
+From the repository root:
+
+```sh
+node --test apps/web/tests/mfa-controlled-barrier.selftest.mjs
+python apps/web/tests/check_mfa_witness_selftest.py
+```
+
+See the detailed test specification section 3.4 for MFA-RACE-027-B01–B04/W01–W05. The Python self-test uses the SQL migration files directly and Python's SQLite binding, not Prisma migration bookkeeping or the actual Next.js route. The independent self-tests passed locally; the full MFA-RACE-027 gate still requires the production route's test-mode/loopback/secret checks, post-read transaction boundary, uninstrumented production build, actual Prisma runner installation and real two-process HTTP validation. No production code or migration was changed.

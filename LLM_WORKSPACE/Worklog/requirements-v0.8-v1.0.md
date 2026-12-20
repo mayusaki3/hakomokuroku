@@ -1371,3 +1371,13 @@ URLは格納しない。
 - 既存ログインテストTC-04/TC-12の使用済みChallenge条件をTOTPのみの非加算拒否に限定し、Recovery Code再使用判定を新詳細仕様へ接続。verify/reissue/disableの既存番号・回帰検証は維持し発行世代テストを参照。テスト目次、個別login/totp仕様9節、旧競合テスト計画にも参照を追加。API契約・DB移行方式は変更していない。
 - 適用上の明示事項：独立した全無効化APIは未実装で、その経路は将来の適用要件として記録。対象単体100% coverageを要求、実DB/実HTTP・observerあり/なし・fresh/migratedの実測を別記する。実行回数は既存runner設定と後続の実装検証計画に従う。実行結果はまだない。
 - 次工程：テスト専用ハーネス・観測機構（MFA-RACE-027を先行）のテスト実装設計とテストコード整備。既存イベント依存テストの対応表を利用し、実装先行を避ける。詳細仕様は作成済み、テストコード・本番schema/migration・本番実装・実測・実DB移行・GC有効化・HLDocS validatorは未実施。GC-R01継続中。
+
+
+### 21.27 MFA-RACE-027独立ハーネス自己テスト（2026-12-21）
+
+- develop `2bea6ff0a466b6990ec04f0dea672e9c1193d391` の詳細テスト仕様、競合計画、現行schema、旧バリア/runner/probeおよび10件のmigration SQLを取得しblob SHA・byte size照合。ローカルmigration SQLもGit blob hash一致を確認。
+- 旧バリアはChallenge ID依存・2ready自動解放のため、旧実装を保ったままテスト専用の独立request ID・個別解放・有限timeout方式を `apps/web/tests/mfa-controlled-barrier.mjs` に追加。対象テスト `mfa-controlled-barrier.selftest.mjs` を先行作成し、未実装状態の失敗を確認した後でhelperを作成。Node標準testを利用し新規依存なし。
+- 観測DDLを `apps/web/tests/fixtures/mfa-race-witness.sql` に追加。counter INSERT/UPDATE/DELETE、Challenge 0→1、Session INSERTの確定遷移を記録し、生Code/hash/secret/tokenは記録しない。Python標準sqlite3の `check_mfa_witness_selftest.py` を先行作成し、SQL未存在による失敗を確認後、DDLを実装。旧migration全10件のSQLを使い捨てDBに適用（Prisma ledgerは対象外）。観測SQLは本番migration/schema外に置き、将来のPrisma runner用に文区切りを明記した。
+- 詳細テスト仕様3.4に副ケースと実行手順を追加（B01〜B04、W01〜W05）。W03はDELETE/WAL、失敗先・成功先・同時、成功内resetの前後2種類の計12副試行。W05でcounter行なしの成功と期限到達後の5→1合成遷移も確認。観測は確定書込み順であり受付順の証明ではない。
+- 実測（隔離環境Linux、Node v24.24.0、Python 3.12.16、SQLite 3.55.0）：Node 4/4 PASS、対象helper lines/branches/functions各100%（Node標準coverage、statement個別指標なし）、Python 5/5 PASS（副試行含む、SQL各triggerの動作を確認）。本番認証処理の単体cover・Prisma ledger・実際のNext.js二processは未検証。Python試験は合成DB更新で認証routeの挙動を保証しない。
+- 次工程：旧依存テストの新方式向けテストコード化（受付fixture/実DB runnerの接続準備）へ進む。新schema/migrationおよび本番route更新はテストコード整備後。MFA-RACE-027全体合格は実際のroute側test-mode/loopback/secret・受付後read transaction終了・通常起動無効・Prisma SQL導入と実HTTP確認を必要とし未達。旧バリア・本番コード・実DB・GCは変更していない。HLDocS validator未実施。GC-R01継続中。
