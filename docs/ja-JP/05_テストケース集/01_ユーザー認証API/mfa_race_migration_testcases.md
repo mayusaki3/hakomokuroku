@@ -179,6 +179,47 @@ node --experimental-test-coverage --test-coverage-include="**/mfa-controlled-bar
 
 Python自己テストは標準sqlite3を使い、既存migration SQLを使い捨てDBに順次適用する。Prisma migration ledgerの検証ではなく、観測SQLの実DB検証である。テストケースは旧方式および新方式の対象table共通列を使用する。成功・失敗の合成更新は認証処理の再実装ではない。新schema/Prisma・実HTTPへの接続は後工程で検証する。
 
+### 3.5 非ロック状態の受付競合ランナー（先行テストコード）
+
+新規 `apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs` は旧runnerを変更せず、受付競合の11シナリオを分離する。別のNext.js processを2つ起動し、同じ使い捨てDBに接続する。対象schema/生成済みClient/ビルドが必要であり、fixture作成はdb pushを利用する（MFA-MIGの合格根拠にはしない）。
+
+| scenario | 対応する親ID（MFA-RACE-） |
+|---|---|
+| valid-simultaneous | 001/007/009/014 |
+| valid-a-first | 002/007/014（F=2） |
+| valid-b-first | 007/014 |
+| replay-distinct | 003/015 |
+| replay-used | 003/021c |
+| mixed-simultaneous | 005/010/013 |
+| mixed-invalid-first | 005/011 |
+| mixed-valid-first | 005/012/017（消費との重複のみ） |
+| same-challenge-valid | 021a |
+| same-challenge-mixed | 021b |
+| used-unconsumed | 021c（未消費Recovery Code） |
+
+独立request IDによりread transaction終了後の両受付を待ち、指定順で個別解放する。HTTP、Cookie、Challenge/Session/Code集合、世代、失敗回数・ロック、別User不変、確定書込み順を検証する。順次解放では中間状態を別接続から取得する。013の観測なし試行では最終状態のみ判定し、確定順やreset前の加算を証明したと扱わない。
+
+`mfa-race-unlocked-oracle.selftest.mjs` は観測判定の独立テスト（013/002の副ケース、027の判定補助）であり、非ロック・既存counter行のfixtureに限定する。ロック・期限・counter行なし等には適用しない。
+
+| 副ID | 検証 |
+|---|---|
+| MFA-RACE-013-O01 | 失敗先行の加算後reset |
+| MFA-RACE-013-O02 | 成功先行のreset後加算 |
+| MFA-RACE-002-O03 | 良性重複（初期F=2） |
+| MFA-RACE-013-O04 | 加算欠落・重複と最終不整合の拒否 |
+| MFA-RACE-013-O05 | 不正観測列の拒否 |
+
+```sh
+node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 apps/web/tests/mfa-race-unlocked-oracle.selftest.mjs
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --list
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --repeat=20
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --without-witness --repeat=20
+```
+
+テスト用route接続契約は `MFA_RACE_TEST_MODE=1`、`MFA_RACE_TEST_SECRET`、`MFA_RACE_TEST_DIR` と `x-mfa-race-test-secret`、`x-mfa-race-test-group`、`x-mfa-race-test-request-id`。通常起動無効、loopback・secret検証、read transaction終了後の待機はroute側実装・検証が別途必要。
+
+現段階：O01〜O05独立テストPASS、Nodeのlines/branches/functions各100%（statement個別指標なし）。runnerは構文検査と一覧表示のみ成立。実行はビルド成果物不在で事前条件未成立、HTTP/Prisma試験は未実施。親ID全体の合格を意味しない。017の再発行との競合、021cのTOTPのみ、その他ガード・期限・世代変更・migrationケースは追加整備を要する。
+
 ## 4. MFA-MIG 詳細テストケース（8件）
 
 ### 4.1 既存DB fixture M

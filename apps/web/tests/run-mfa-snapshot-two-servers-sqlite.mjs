@@ -1,0 +1,351 @@
+/**
+ * GC-R01 test-first runner: unlocked admission/commit races over real HTTP.
+ * Requires generated target Prisma Client and a Next.js production build.
+ * Creates its own disposable DB. Never accepts DATABASE_URL from the caller.
+ * The original durable-event runner remains the old-architecture baseline.
+ *
+ * Run from repo root:
+ * node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --repeat=20
+ * node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --without-witness --repeat=20
+ */
+import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { setTimeout as delay } from 'node:timers/promises';
+import { waitReady, release } from './mfa-controlled-barrier.mjs';
+import { checkUnlockedTrace } from './mfa-race-unlocked-oracle.mjs';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const require = createRequire(join(root, 'package.json'));
+const scenarios = [
+  { name: 'valid-simultaneous', ids: '001/007/009/014', order: 'simultaneous' },
+  { name: 'valid-a-first', ids: '002/007/014', order: 'a-first', initialCount: 2 },
+  { name: 'valid-b-first', ids: '007/014', order: 'b-first' },
+  { name: 'replay-distinct', ids: '003/015', order: 'late' },
+  { name: 'replay-used', ids: '003/021c', order: 'late', sameChallenge: true },
+  { name: 'mixed-simultaneous', ids: '005/010/013', order: 'simultaneous', mixed: true },
+  { name: 'mixed-invalid-first', ids: '005/011', order: 'b-first', mixed: true },
+  { name: 'mixed-valid-first', ids: '005/012/017', order: 'a-first', mixed: true },
+  { name: 'same-challenge-valid', ids: '021a', order: 'simultaneous', sameChallenge: true },
+  { name: 'same-challenge-mixed', ids: '021b', order: 'a-first', mixed: true, sameChallenge: true },
+  { name: 'used-unconsumed', ids: '021c', order: 'late', sameChallenge: true, useRemainingCode: true },
+];
+const args = process.argv.slice(2);
+const repeatArg = args.find(arg => arg.startsWith('--repeat='));
+const repeat = repeatArg ? Number(repeatArg.slice('--repeat='.length)) : 1;
+const withoutWitness = args.includes('--without-witness');
+const scenarioArg = args.find(arg => arg.startsWith('--scenario='))?.slice('--scenario='.length);
+assert.ok(args.every(arg => arg === '--list' || arg === '--without-witness' ||
+  arg.startsWith('--repeat=') || arg.startsWith('--scenario=')), 'Unknown argument');
+assert.ok(Number.isSafeInteger(repeat) && repeat >= 1 && repeat <= 100, 'Repeat must be 1..100');
+assert.ok(!scenarioArg || scenarios.some(s => s.name === scenarioArg), 'Unknown scenario');
+assert.ok(!withoutWitness || !scenarioArg || scenarioArg === 'mixed-simultaneous',
+  'Uninstrumented scope is MFA-RACE-013 only');
+if (args.includes('--list')) {
+  console.log(JSON.stringify(scenarios.map(s => ({ scenario: s.name, ids: s.ids })), null, 2));
+  process.exit(0);
+}
+const selected = withoutWitness ? scenarios.filter(s => s.name === 'mixed-simultaneous') :
+  scenarios.filter(s => !scenarioArg || s.name === scenarioArg);
+
+const hash = value => createHash('sha256').update(value).digest('hex');
+const secret = randomBytes(32).toString('hex');
+const initialLogin = new Date('2026-01-01T00:00:00.000Z');
+const directory = await mkdtemp(join(tmpdir(), 'hakomokuroku-mfa-snapshot-'));
+const barriers = join(directory, 'barriers');
+const databaseUrl = 'file:' + join(directory, 'isolated.db').replaceAll('\\', '/');
+const env = {
+  ...process.env, DATABASE_URL: databaseUrl, NODE_ENV: 'production',
+  MFA_RACE_TEST_MODE: '1', MFA_RACE_TEST_SECRET: secret, MFA_RACE_TEST_DIR: barriers,
+  TOTP_SECRET_KEY: randomBytes(32).toString('base64'),
+};
+const abort = new AbortController();
+const servers = [];
+let db;
+let stage = 'setup';
+
+/** Obtain loopback port, and await socket closure before starting the server. */
+async function freePort() {
+  return new Promise((ok, fail) => {
+    const server = createServer();
+    server.once('error', fail);
+    server.listen(0, '127.0.0.1', () => {
+      const port = server.address().port;
+      server.close(error => error ? fail(error) : ok(port));
+    });
+  });
+}
+
+/** Start one independent real Next.js process. Never print server output/secrets. */
+async function startServer(port) {
+  const child = spawn(process.execPath, [
+    resolve(root, 'node_modules/next/dist/bin/next'), 'start',
+    '-p', String(port), '-H', '127.0.0.1',
+  ], { cwd: root, env, stdio: 'ignore', windowsHide: true });
+  const entry = { child, closed: false };
+  entry.finished = new Promise(done => {
+    child.once('error', () => { entry.closed = true; done(); });
+    child.once('close', () => { entry.closed = true; done(); });
+  });
+  servers.push(entry);
+  const endpoint = `http://127.0.0.1:${port}/api/auth/login/totp`;
+  const deadline = performance.now() + 45000;
+  while (!entry.closed && performance.now() < deadline) {
+    try {
+      const response = await fetch(endpoint, { signal: AbortSignal.timeout(1500) });
+      if (response.status === 405) return endpoint;
+    } catch { /* startup only */ }
+    await delay(100);
+  }
+  assert.fail('Server startup/port failed');
+}
+
+/** Every request uses a separate ID; pending fetch errors are captured, not leaked. */
+function submit(endpoint, challengeId, code, group, requestId) {
+  return fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      ...(requestId ? {
+        'x-mfa-race-test-secret': secret,
+        'x-mfa-race-test-group': group,
+        'x-mfa-race-test-request-id': requestId,
+      } : {}),
+    },
+    body: JSON.stringify({ challengeId, recoveryCode: code }),
+    signal: AbortSignal.any([abort.signal, AbortSignal.timeout(30000)]),
+  }).then(async response => ({
+    status: response.status, body: await response.json(),
+    cookie: response.headers.get('set-cookie'),
+  })).catch(() => ({ status: -1 }));
+}
+
+/** HTTP contract; do not print response body or cookie on failure. */
+function checkResponse(result, status) {
+  assert.equal(result.status, status, 'Unexpected HTTP status');
+  if (status === 200) {
+    assert.ok(result.body?.ok === true, 'Success body mismatch');
+    assert.ok(result.cookie?.includes('hk_session=') && result.cookie?.includes('hk_device='),
+      'Success cookies missing');
+  } else {
+    assert.ok(result.body?.ok === false &&
+      result.body?.error === (status === 404 ? 'not_found' : 'auth_failed'), 'Failure body mismatch');
+    assert.equal(result.cookie, null, 'Failure must not set cookie');
+  }
+}
+
+/** Read persisted state using the runner's separate Prisma connection. */
+async function snapshot(id) {
+  const [user, attempt, challenges, sessions] = await db.$transaction([
+    db.user.findUniqueOrThrow({ where: { id } }),
+    db.mfaLoginAttempt.findUniqueOrThrow({ where: { userId: id } }),
+    db.loginChallenge.findMany({ where: { userId: id }, orderBy: { id: 'asc' } }),
+    db.authSession.findMany({ where: { userId: id }, orderBy: { id: 'asc' } }),
+  ]);
+  return { user, attempt, challenges, sessions };
+}
+
+/** Assert exact retained code membership, identity and generation, without printing secrets. */
+function checkState(state, spec) {
+  assert.equal(state.user.recoveryCodeGeneration, 7n, 'Generation changed on login');
+  assert.ok(Array.isArray(state.user.recoveryCodes) &&
+    state.user.recoveryCodes.length === spec.codes.length &&
+    spec.codes.every(value => state.user.recoveryCodes.includes(value)), 'Recovery set mismatch');
+  assert.equal(state.attempt.failCount, spec.count, 'Counter mismatch');
+  assert.equal(state.attempt.lockedUntil, null, 'Unexpected lock');
+  assert.equal(state.user.totpFailCount, 2, 'Enrollment counter changed');
+  assert.deepEqual(state.challenges.filter(c => c.used).map(c => c.id), spec.used ? [spec.used] : []);
+  assert.equal(state.sessions.length, spec.used ? 1 : 0, 'Session count mismatch');
+  if (spec.used) {
+    assert.equal(state.sessions[0].revokedAt, null);
+    assert.ok(state.sessions[0].deviceId, 'Missing device link');
+    assert.ok(state.user.lastLoginAt > initialLogin, 'Login timestamp unchanged');
+  } else {
+    assert.equal(state.user.lastLoginAt.getTime(), initialLogin.getTime());
+  }
+}
+
+/** Read committed witness rows in database order; no credentials in SELECT. */
+async function witness(id) {
+  const rows = await db.$queryRawUnsafe(
+    'SELECT seq, operation, entityId, oldCount, newCount, oldLock, newLock FROM "_MfaRaceWitness" WHERE userId = ? ORDER BY seq', id);
+  return rows.map(row => ({ ...row,
+    oldCount: row.oldCount === null ? null : Number(row.oldCount),
+    newCount: row.newCount === null ? null : Number(row.newCount),
+  }));
+}
+
+/** Execute a single scenario on a new synthetic fixture with independent control files. */
+async function runScenario(s, iteration, endpoints) {
+  const group = s.name + '-' + iteration;
+  const control = join(barriers, group);
+  await mkdir(control);
+  const id = 'fixture-' + group;
+  const recovery = 'R-' + randomBytes(16).toString('hex');
+  const remaining = 'R2-' + randomBytes(16).toString('hex');
+  const invalid = 'X-' + randomBytes(16).toString('hex');
+  const hashes = [hash(recovery), hash(remaining)];
+  const challengeIds = [id + '-c1', id + (s.sameChallenge ? '-c1' : '-c2')];
+  const initialCount = s.initialCount ?? 0;
+  await db.user.create({ data: {
+    id, userId: id, passwordHash: 'isolated', totpEnabled: true,
+    totpSecretEnc: 'synthetic-unused', recoveryCodes: hashes,
+    recoveryCodeGeneration: 7n, lastLoginAt: initialLogin, totpFailCount: 2,
+  }});
+  await db.mfaLoginAttempt.create({ data: { userId: id, failCount: initialCount } });
+  for (const challengeId of new Set(challengeIds)) {
+    await db.loginChallenge.create({ data: { id: challengeId, userId: id,
+      expiresAt: new Date(Date.now() + 300000) } });
+  }
+  // Separate user fixture: no cross-user side effects, including counter reset.
+  const controlUser = id + '-control';
+  await db.user.create({ data: {
+    id: controlUser, userId: controlUser, passwordHash: 'isolated', totpEnabled: true,
+    totpSecretEnc: 'synthetic-unused', recoveryCodes: [hash('control-' + controlUser)],
+    recoveryCodeGeneration: 9n, lastLoginAt: initialLogin,
+  }});
+  await db.mfaLoginAttempt.create({ data: { userId: controlUser, failCount: 3 } });
+  await db.loginChallenge.create({ data: { id: controlUser + '-c1', userId: controlUser,
+    expiresAt: new Date(Date.now() + 300000) } });
+  // Fixture setup triggers are not request trace evidence.
+  if (!withoutWitness) {
+    for (const userId of [id, controlUser])
+      await db.$executeRawUnsafe('DELETE FROM "_MfaRaceWitness" WHERE userId = ?', userId);
+  }
+  const controlBefore = await snapshot(controlUser);
+  const before = await snapshot(id);
+  checkState(before, { codes: hashes, count: initialCount });
+  const requestIds = ['req-a', 'req-b'];
+  const codes = [recovery, s.mixed ? invalid : s.useRemainingCode ? remaining : recovery];
+  const results = [];
+  let firstSuccessState;
+  if (s.order === 'late') {
+    // First commit is independently verified before the second request starts.
+    results[0] = await submit(endpoints[0], challengeIds[0], codes[0], group);
+    checkResponse(results[0], 200);
+    firstSuccessState = await snapshot(id);
+    checkState(firstSuccessState, { codes: [hashes[1]], count: 0, used: challengeIds[0] });
+    results[1] = await submit(endpoints[1], challengeIds[1], codes[1], group);
+  } else {
+    const pending = endpoints.map((endpoint, i) =>
+      submit(endpoint, challengeIds[i], codes[i], group, requestIds[i]));
+    await waitReady(control, requestIds);
+    const admitted = await snapshot(id);
+    checkState(admitted, { codes: hashes, count: initialCount });
+    if (!withoutWitness) assert.equal((await witness(id)).length, 0, 'Writes occurred before release');
+    if (s.order === 'simultaneous') {
+      await Promise.all(requestIds.map(requestId => release(control, requestId)));
+      results.push(...await Promise.all(pending));
+    } else {
+      const first = s.order === 'a-first' ? 0 : 1;
+      await release(control, requestIds[first]);
+      results[first] = await pending[first];
+      const firstWrong = s.mixed && first === 1;
+      checkResponse(results[first], firstWrong ? 400 : 200);
+      const intermediate = await snapshot(id);
+      checkState(intermediate, firstWrong
+        ? { codes: hashes, count: 1 }
+        : { codes: [hashes[1]], count: 0, used: challengeIds[first] });
+      if (!firstWrong) firstSuccessState = intermediate;
+      await release(control, requestIds[1 - first]);
+      results[1 - first] = await pending[1 - first];
+    }
+  }
+  const winners = results.map((r, index) => r.status === 200 ? index : -1).filter(i => i !== -1);
+  assert.equal(winners.length, 1, 'Expected exactly one success');
+  const winner = winners[0];
+  const expectedFailures = s.mixed || s.order === 'late' ? 1 : 0;
+  if (expectedFailures) assert.equal(winner, 0, 'Wrong input succeeded');
+  checkResponse(results[winner], 200);
+  checkResponse(results[1 - winner], expectedFailures ? 400 : 404);
+  const final = await snapshot(id);
+  const fixedCount = s.order === 'late' || (s.mixed && s.order === 'a-first') ? 1 :
+    s.mixed && s.order === 'simultaneous' ? null : 0;
+  if (fixedCount === null) assert.ok([0, 1].includes(final.attempt.failCount), 'Unexpected final counter');
+  const count = fixedCount ?? final.attempt.failCount;
+  checkState(final, { codes: [hashes[1]], count, used: challengeIds[winner] });
+  if (firstSuccessState) {
+    // A subsequent rejection must not touch the success result. Eligible failure
+    // may change only the dedicated attempt row; benign duplicate changes nothing.
+    assert.deepEqual(final.user, firstSuccessState.user, 'User changed after success');
+    assert.deepEqual(final.challenges, firstSuccessState.challenges, 'Challenge changed after success');
+    assert.deepEqual(final.sessions, firstSuccessState.sessions, 'Session changed after success');
+    if (!expectedFailures) assert.deepEqual(final.attempt, firstSuccessState.attempt, 'Benign loser changed attempt row');
+  }
+  assert.deepEqual(await snapshot(controlUser), controlBefore, 'Unrelated user state changed');
+  let order = 'not-proved-without-witness';
+  if (!withoutWitness) {
+    assert.equal((await witness(controlUser)).length, 0, 'Unrelated user had committed writes');
+    order = checkUnlockedTrace(await witness(id), {
+      initialCount, failures: expectedFailures, finalCount: count,
+      challengeId: challengeIds[winner], sessionId: final.sessions[0].id,
+    });
+    if (s.mixed && s.order === 'b-first') assert.equal(order, 'failure-first');
+    if (s.order === 'late' || (s.mixed && s.order === 'a-first')) assert.equal(order, 'success-first');
+  }
+  console.log(JSON.stringify({ scenario: s.name, ids: s.ids, iteration, pass: true,
+    witness: !withoutWitness, statuses: results.map(r => r.status), count, order }));
+}
+
+try {
+  stage = 'target build';
+  await stat(resolve(root, '.next/BUILD_ID'));
+  const { PrismaClient } = require('@prisma/client');
+  await mkdir(barriers);
+  stage = 'isolated db push';
+  const setup = spawnSync(process.execPath, [
+    resolve(root, 'node_modules/prisma/build/index.js'), 'db', 'push',
+    '--schema', 'prisma/schema.prisma', '--skip-generate',
+  ], { cwd: root, env, stdio: 'ignore', timeout: 120000 });
+  assert.equal(setup.status, 0, 'Isolated DB setup failed');
+  db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+  stage = 'target schema';
+  const columns = await db.$queryRawUnsafe('PRAGMA table_info("User")');
+  assert.ok(columns.some(column => column.name === 'recoveryCodeGeneration'),
+    'Target generation column missing; tests precede implementation');
+  const oldTables = await db.$queryRawUnsafe(
+    "SELECT name FROM sqlite_schema WHERE name IN ('MfaAuthEvent','MfaRecoveryRedemption','_MfaRaceWitness')");
+  assert.equal(oldTables.length, 0, 'Old tables or witness unexpectedly present');
+  if (!withoutWitness) {
+    stage = 'witness installation';
+    const sql = await readFile(join(root, 'tests/fixtures/mfa-race-witness.sql'), 'utf8');
+    const statements = sql.split(/^-- @statement\r?$/m).slice(1).map(part => part.trim());
+    assert.equal(statements.length, 6, 'Unexpected witness statement count');
+    await db.$transaction(async tx => {
+      for (const statement of statements) await tx.$executeRawUnsafe(statement);
+    });
+  }
+  stage = 'server startup';
+  const endpoints = [await startServer(await freePort()), await startServer(await freePort())];
+  for (let iteration = 1; iteration <= repeat; iteration++) {
+    for (const s of selected) {
+      stage = s.name + '/' + iteration;
+      await runScenario(s, iteration, endpoints);
+    }
+  }
+} catch (error) {
+  // Never emit raw HTTP payloads, Prisma parameters or process logs.
+  console.error(JSON.stringify({ pass: false, stage, kind: error?.name ?? 'Error',
+    code: error?.code ?? null }));
+  process.exitCode = 1;
+} finally {
+  abort.abort();
+  for (const entry of servers) if (!entry.closed) entry.child.kill();
+  for (const entry of servers) {
+    await Promise.race([entry.finished, delay(3000)]);
+    if (!entry.closed) entry.child.kill('SIGKILL');
+    await Promise.race([entry.finished, delay(3000)]);
+  }
+  if (db) await db.$disconnect();
+  if (servers.every(entry => entry.closed)) await rm(directory, { recursive: true, force: true });
+  else {
+    process.exitCode = 1;
+    console.error('Isolated server did not exit; runner-owned directory retained.');
+  }
+}

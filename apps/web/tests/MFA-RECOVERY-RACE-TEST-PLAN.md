@@ -191,3 +191,10 @@ python apps/web/tests/check_mfa_witness_selftest.py
 ```
 
 See the detailed test specification section 3.4 for MFA-RACE-027-B01–B04/W01–W05. The Python self-test uses the SQL migration files directly and Python's SQLite binding, not Prisma migration bookkeeping or the actual Next.js route. The independent self-tests passed locally; the full MFA-RACE-027 gate still requires the production route's test-mode/loopback/secret checks, post-read transaction boundary, uninstrumented production build, actual Prisma runner installation and real two-process HTTP validation. No production code or migration was changed.
+
+
+### Snapshot-based unlocked race runner (2026-12-21)
+
+The test-first runner `run-mfa-snapshot-two-servers-sqlite.mjs` defines 11 two-process HTTP scenarios; the original runner remains unchanged as the historical baseline. The separate `mfa-race-unlocked-oracle.mjs` validates committed transition traces for unlocked fixtures with a seeded counter row, including a failed attempt before a successful reset. Its five self-tests pass with 100% Node line/branch/function coverage (no separate statement metric). It does not cover active locks or rollover.
+
+See detailed testcase specification section 3.5 for mapping, commands, the explicit test-mode gate protocol and partial coverage. The new runner requires the target generated Prisma Client, target schema and Next.js build, and creates its own disposable DB using db push. This is not migration validation. Syntax and scenario listing passed; startup stopped at the missing target build prerequisite. Actual HTTP, target schema, observer installation via Prisma and route integration remain unverified. The observer-free MFA-RACE-013 execution is a separate mode and does not establish the committed ordering. No production code or migration was changed.

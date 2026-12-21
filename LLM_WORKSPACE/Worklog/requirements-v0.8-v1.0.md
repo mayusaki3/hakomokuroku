@@ -1381,3 +1381,12 @@ URLは格納しない。
 - 詳細テスト仕様3.4に副ケースと実行手順を追加（B01〜B04、W01〜W05）。W03はDELETE/WAL、失敗先・成功先・同時、成功内resetの前後2種類の計12副試行。W05でcounter行なしの成功と期限到達後の5→1合成遷移も確認。観測は確定書込み順であり受付順の証明ではない。
 - 実測（隔離環境Linux、Node v24.24.0、Python 3.12.16、SQLite 3.55.0）：Node 4/4 PASS、対象helper lines/branches/functions各100%（Node標準coverage、statement個別指標なし）、Python 5/5 PASS（副試行含む、SQL各triggerの動作を確認）。本番認証処理の単体cover・Prisma ledger・実際のNext.js二processは未検証。Python試験は合成DB更新で認証routeの挙動を保証しない。
 - 次工程：旧依存テストの新方式向けテストコード化（受付fixture/実DB runnerの接続準備）へ進む。新schema/migrationおよび本番route更新はテストコード整備後。MFA-RACE-027全体合格は実際のroute側test-mode/loopback/secret・受付後read transaction終了・通常起動無効・Prisma SQL導入と実HTTP確認を必要とし未達。旧バリア・本番コード・実DB・GCは変更していない。HLDocS validator未実施。GC-R01継続中。
+
+
+### 21.28 新方式向け非ロック受付競合テストコード先行整備（2026-12-21）
+
+- develop `f803e4506b52f8b24cab96eba0783fa9ec53f819` の最新詳細テスト仕様、競合計画、既存runner・schema/認証route関連ファイルを取得しblob SHA・byte size照合。旧方式のrunnerは維持。
+- `apps/web/tests/mfa-race-unlocked-oracle.selftest.mjs` を先行作成しhelper未存在の失敗確認後、`mfa-race-unlocked-oracle.mjs` を作成。成功reset前の失敗加算、成功先の加算、良性重複、欠落・重複・不整合、不正traceを検証。非ロック・既存counter行に対象を限定。
+- `apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs` に独立2process・受付後個別解放・隔離DB・観測あり/なし・反復機能と11シナリオを追加。HTTP/DB中間・最終状態と別User不変、世代不変、確定書込み順を検査する。詳細仕様3.5に親ID対応、013-O01/O02/O04/O05、002-O03、route接続契約、実行手順、適用範囲を追記。fixtureのdb pushは移行検証に含めない。
+- 実測（Linux、Node v24.24.0）：独立単体5/5 PASS、lines/branches/functions各100%（Node標準coverage、statement個別指標なし）。runner構文検査・11シナリオ一覧表示PASS。実行は .next/BUILD_ID 不在で事前条件未成立。実HTTP・Prismaによる観測導入・新schema・本番route動作は未確認。旧実装に対する結合REDも未確認。親ID全体の合格にはならない。
+- 次工程：残存する最終ガード、ロック境界、期限、発行世代変更等の競合テストおよび移行テストコードを整備する。017再発行重複、021cのTOTPのみ等の未整備副ケースも対象。本番schema/migration・認証route・実DB・GCは変更なし。HLDocS validator未実施。GC-R01継続中。
