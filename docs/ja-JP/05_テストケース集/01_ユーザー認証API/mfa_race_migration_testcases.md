@@ -246,6 +246,38 @@ node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=lock-rese
 
 現段階の実測は構文検査・40件一覧（重複なし）と既存独立自己テストのみ。対象buildがないため実HTTP試験は事前条件未成立。022/018/004/026の親ID合格を意味しない。観測なしモードの既存013限定は維持。
 
+### 3.7 発行世代・再発行との競合（先行テストコード）
+
+同じsnapshot runnerに4シナリオを追加（全44件）。初期世代7n、F=0、既存認証Session1件、未使用Challengeを共通fixtureとする。元のCodeは2件、新セットは10件で形式・重複なしをfixture自己テストで確認する。
+
+| scenario | 親ID | 受付入力と再発行後の状態 | login/totp期待結果 |
+|---|---|---|---|
+| generation-aba | MFA-RACE-019a | 受付時有効R、新セットに同じR | 404、F=0 |
+| generation-removed | MFA-RACE-019b | 受付時有効R、新セットにRなし | 404、F=0 |
+| generation-appeared | MFA-RACE-020 | 受付時無効X、新セットにX | 400、F=1 |
+| generation-unrelated | MFA-RACE-017（再発行副ケース） | 受付時無効X、新セットにもXなし | 400、F=1 |
+
+S1のlogin/totpを受付後read transaction終了時点で停止。独立S2に正規Session Cookieと実TOTPを渡してreissue APIを実行する（認証済みSessionを隔離DBに合成作成、トークンhash保存、AES-256-GCMの暗号化TOTP secretを使用）。再発行200、平文10件応答とDB hash集合、世代7n→8n、その他認証状態不変を確認後にS1を解放する。当該login/totpでCode集合・世代・User・Challenge・Sessionが変更されないこと、およびFとwitness遷移（404は0件、400は0→1の1件）を別接続で検査する。別Userも不変。再発行の本番処理をDB直接更新で代用しない。
+
+テスト専用生成fixtureの接続契約（route側は未実装）：既存の明示test-mode、loopback、secret、group/request ID検証に加え、`x-mfa-race-test-reissue-fixture: 1` によりrunner所有の私有groupディレクトリ内の `<request-id>.reissue.json` を参照する。内容は英大文字・数字のXXXX-XXXX形式の重複しない10件のみ。実際のSession認証・TOTP検証を成功させた後に生成値のみ置換する。任意path・ユーザーID指定・認証迂回を許可しない。fixtureを安全に消費する処理、対象が隔離DBであること、通常運用build/起動で無効であることの確認は027/028に合わせて実施する。生成fixtureはroute実装前の試験接続仕様であり、現在の本番APIには追加しない。
+
+| 独立副ID | fixture検証 |
+|---|---|
+| MFA-RACE-019-F01 | R再出現/不存在・形式・件数・一意性 |
+| MFA-RACE-020-F02 | 受付時無効Xの再出現/不存在・設定値検証 |
+| MFA-RACE-019-F03 | 合成TOTP secretの現行暗号形式・不正鍵拒否 |
+| MFA-RACE-019-F04 | 再発行成功応答の厳密検証・余計な世代情報やCookieの拒否 |
+
+```sh
+node --test --experimental-test-coverage --test-coverage-exclude='**/*.selftest.mjs' --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 apps/web/tests/mfa-reissue-fixture.selftest.mjs
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=generation-aba
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=generation-removed
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=generation-appeared
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=generation-unrelated
+```
+
+独立fixture自己テスト4/4 PASS（helperのline/branch/function各100%、statement個別指標なし）。runner構文・44件一覧PASS。対象build不在のため実HTTPは事前条件未成立。実際の再発行、受付・確定順、新schema、生成fixtureの安全gate、対象routeの単体テストは未検証で、親ID合格とはしない。
+
 ## 4. MFA-MIG 詳細テストケース（8件）
 
 ### 4.1 既存DB fixture M

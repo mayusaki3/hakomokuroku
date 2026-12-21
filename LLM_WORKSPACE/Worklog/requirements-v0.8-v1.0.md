@@ -1398,3 +1398,12 @@ URLは格納しない。
 - snapshot runnerにguard 25件（022-A〜Nの受付後14件、うち受付前も可能な11件）とlock 4件（018a/b/c、004の一部）を追加し、既存11件と合わせ40件。最終ガードはR/Xの両候補、外部変更確定後とのDB/witness比較、別User不変を検査。018は6件受付後に個別解放し、成功reset・5失敗・15分ロック・ロック中追加拒否を各確定段階で検査。004は逐次5失敗と過去Lを設定した合成rollover。観測なし013は従来どおり限定。
 - 詳細仕様3.6と競合計画に範囲・実行コマンド・未検証部分を追記。実測：構文検査PASS、40シナリオ一覧重複なし。既存Node自己テスト9/9 PASS、対象helper2ファイルのlines/branches/functions各100%（テストファイル自身はcoverage対象外、statement個別指標なし）。Python観測自己テスト5/5 PASS。実HTTP runner起動は .next/BUILD_ID 不在で事前条件未成立、追加29シナリオの実行結果なし。新規単体helperは作成していない。
 - 次工程：022-O等の固定時刻/単体ガード・026の実GC/期限/再試行、019/020等の発行世代変更競合、残存副ケース・移行テストを順次整備。今回のA/Bは実GC証明ではなく、004のpassword login・厳密境界および022のTOTP/後段未呼出も未検証。本番schema/migration/route、実DB、GCは変更なし。HLDocS validator未実施。GC-R01継続中。
+
+
+### 21.30 発行世代変更・再発行競合テストコード先行整備（2026-12-21）
+
+- develop `9d3105943f55bf27e706d72dbb5a02e5091e2a52` の詳細テスト仕様、reissue API仕様、現行schema、reissue/login route、auth/totp/crypto/バリアを取得し、ローカルrunnerのGit blob SHA一致を確認して編集。
+- `mfa-reissue-fixture.selftest.mjs` を先行作成しhelper未存在での失敗確認後、`mfa-reissue-fixture.mjs` を追加。4副ケース（019-F01/F03/F04、020-F02）でCode集合、暗号化TOTP形式、再発行応答を独立検証。既存依存otplibを使用する実HTTP fixtureは隔離DBの合成Session、正規Cookie、実TOTPによる認証を予定。
+- snapshot runnerに019a/019b/020/017再発行副ケースの4件を追加（計44件）。S1の旧受付を停止しS2で正規再発行APIを実行する。発行世代7n→8n・10件集合・関連状態・旧要求拒否後のcounter/witnessを検証する。決定的生成値のtest-only fixture接続契約は詳細仕様3.7へ記録（route側未実装、認証迂回不可、通常運用無効を要検証）。既存runnerモードは維持。
+- 実測：新規fixture自己テスト4/4 PASS、既存Nodeを含む13/13 PASS、対象helper3ファイルのlines/branches/functions各100%（テストファイル除外、statement個別指標なし）。Python観測自己テスト5/5 PASS。runner構文・44件一覧（重複なし）PASS、実HTTP起動は .next/BUILD_ID 不在で事前条件未成立。実際の再発行・生成fixture安全gate・新schema・認証route単体は未実測。親ID合格ではない。
+- 次工程：MFA-RACE-023/024の世代正常更新範囲・int64境界、残存固定時刻/GC/再試行等のテストコード、移行テストを順次整備。本番schema/migration/route・実DB・GCは未変更。HLDocS validator未実施。GC-R01継続中。

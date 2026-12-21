@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -20,6 +20,7 @@ import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 import { waitReady, release } from './mfa-controlled-barrier.mjs';
 import { checkUnlockedTrace } from './mfa-race-unlocked-oracle.mjs';
+import { makeReissueFixture, sealTotpSecret, checkReissueResult } from './mfa-reissue-fixture.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(join(root, 'package.json'));
@@ -64,6 +65,10 @@ const scenarios = [
   { name: 'lock-failure-first', ids: '018a', kind: 'lock', order: 'XXXXXR' },
   { name: 'lock-reset-middle', ids: '018b', kind: 'lock', order: 'XXXRXX' },
   { name: 'lock-success-first', ids: '018c', kind: 'lock', order: 'RXXXXX' },
+  { name: 'generation-aba', ids: '019a', kind: 'generation', mode: 'aba' },
+  { name: 'generation-removed', ids: '019b', kind: 'generation', mode: 'removed' },
+  { name: 'generation-appeared', ids: '020', kind: 'generation', mode: 'appeared' },
+  { name: 'generation-unrelated', ids: '017(reissue)', kind: 'generation', mode: 'unrelated' },
 ];
 const args = process.argv.slice(2);
 const repeatArg = args.find(arg => arg.startsWith('--repeat='));
@@ -530,6 +535,110 @@ async function runLock(s, iteration, endpoints) {
     statuses, count, locked, witness: true }));
 }
 
+/** Invoke the real authenticated reissue route. The test-only fixture changes
+ * generated values only; normal Session and TOTP validation must still run.
+ * No test credentials, response bodies or fixture values are logged.
+ */
+async function submitReissue(endpoint, token, code, group, requestId) {
+  const url = new URL('/api/auth/totp/recovery/reissue', endpoint);
+  return fetch(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      cookie: 'hk_session=' + token,
+      'x-mfa-race-test-secret': secret,
+      'x-mfa-race-test-group': group,
+      'x-mfa-race-test-request-id': requestId,
+      'x-mfa-race-test-reissue-fixture': '1',
+    },
+    body: JSON.stringify({ code }),
+    signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15000)]),
+  }).then(async response => ({
+    status: response.status, body: await response.json(),
+    cookie: response.headers.get('set-cookie'),
+  })).catch(() => ({ status: -1 }));
+}
+
+/** Hold an old login admission while a separate authenticated request reissues
+ * an entire set. Compare the post-reissue snapshot before resuming the login.
+ */
+async function runGeneration(s, iteration, endpoints) {
+  const f = await boundaryFixture(s, iteration, 1);
+  const expectation = makeReissueFixture(s.mode);
+  const { authenticator } = require('otplib');
+  const totpSecret = authenticator.generateSecret();
+  const token = randomBytes(32).toString('base64url');
+  await db.$transaction(async tx => {
+    await tx.user.update({ where: { id: f.id }, data: {
+      totpSecretEnc: sealTotpSecret(totpSecret, env.TOTP_SECRET_KEY),
+      recoveryCodes: expectation.original.map(hash),
+    }});
+    await tx.authSession.create({ data: {
+      userId: f.id, tokenHash: hash(token), expiresAt: new Date(Date.now() + 300000),
+    }});
+  });
+  // Ignore setup-only witness rows, never rows from real HTTP attempts.
+  await db.$executeRawUnsafe('DELETE FROM "_MfaRaceWitness" WHERE userId = ?', f.id);
+  const before = await snapshot(f.id);
+  assert.equal(before.user.recoveryCodeGeneration, 7n);
+  assert.equal(before.attempt.failCount, 0);
+  assert.equal(before.attempt.lockedUntil, null);
+  assert.equal(before.sessions.length, 1);
+  assert.deepEqual(before.user.recoveryCodes, expectation.original.map(hash));
+
+  const loginId = 'req-login';
+  const reissueId = 'req-reissue';
+  const pending = submit(endpoints[0], f.challenges[0], expectation.input, f.group, loginId);
+  await waitReady(f.control, [loginId]);
+  assert.deepEqual(await snapshot(f.id), before, 'Login changed state before release');
+  assert.equal((await witness(f.id)).length, 0);
+
+  // Future route-side fixture gate: consume this runner-owned synthetic list
+  // only after ordinary authentication and successful TOTP validation.
+  await writeFile(join(f.control, reissueId + '.reissue.json'),
+    JSON.stringify(expectation.replacement), { flag: 'wx', mode: 0o600 });
+  const issued = await submitReissue(endpoints[1], token,
+    authenticator.generate(totpSecret), f.group, reissueId);
+  checkReissueResult(issued, expectation.replacement);
+  const replaced = await snapshot(f.id);
+  assert.deepEqual(replaced.user, { ...before.user,
+    recoveryCodes: expectation.replacement.map(hash), recoveryCodeGeneration: 8n,
+    updatedAt: replaced.user.updatedAt,
+  }, 'Reissue must change only code set and generation');
+  assert.deepEqual(replaced.attempt, before.attempt);
+  assert.deepEqual(replaced.sessions, before.sessions);
+  assert.deepEqual(replaced.challenges, before.challenges);
+  assert.equal((await witness(f.id)).length, 0, 'Reissue modified login-owned state');
+
+  await release(f.control, loginId);
+  checkResponse(await pending, expectation.status);
+  const final = await snapshot(f.id);
+  assert.deepEqual(final.user, replaced.user, 'Old login changed reissued codes or user');
+  assert.deepEqual(final.challenges, replaced.challenges);
+  assert.deepEqual(final.sessions, replaced.sessions);
+  const trace = await witness(f.id);
+  if (expectation.status === 404) {
+    assert.deepEqual(final.attempt, replaced.attempt);
+    assert.equal(trace.length, 0, 'Stale successful candidate must not be counted');
+  } else {
+    assert.deepEqual(final.attempt, { ...replaced.attempt,
+      failCount: 1, updatedAt: final.attempt.updatedAt,
+    });
+    assert.equal(trace.length, 1);
+    assert.equal(trace[0].operation, 'counter_update');
+    assert.equal(trace[0].entityId, f.id);
+    assert.equal(trace[0].oldCount, 0);
+    assert.equal(trace[0].newCount, 1);
+    assert.equal(trace[0].oldLock, null);
+    assert.equal(trace[0].newLock, null);
+  }
+  assert.deepEqual(await snapshot(f.other), f.otherBefore);
+  assert.equal((await witness(f.other)).length, 0);
+  console.log(JSON.stringify({scenario: s.name, ids: s.ids, iteration, pass: true,
+    statuses: [200, expectation.status], generation: '8', count: final.attempt.failCount,
+    witness: true}));
+}
+
 try {
   stage = 'target build';
   await stat(resolve(root, '.next/BUILD_ID'));
@@ -565,6 +674,7 @@ try {
       stage = s.name + '/' + iteration;
       if (s.kind === 'guard') await runGuard(s, iteration, endpoints);
       else if (s.kind === 'lock') await runLock(s, iteration, endpoints);
+      else if (s.kind === 'generation') await runGeneration(s, iteration, endpoints);
       else await runScenario(s, iteration, endpoints);
     }
   }
