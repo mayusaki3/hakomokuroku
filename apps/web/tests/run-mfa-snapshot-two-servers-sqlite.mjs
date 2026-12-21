@@ -21,6 +21,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { waitReady, release } from './mfa-controlled-barrier.mjs';
 import { checkUnlockedTrace } from './mfa-race-unlocked-oracle.mjs';
 import { makeReissueFixture, sealTotpSecret, checkReissueResult } from './mfa-reissue-fixture.mjs';
+import { MAX_GENERATION, checkGeneration, checkIssuedCodes, checkOverflowResponse } from './mfa-generation-oracle.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(join(root, 'package.json'));
@@ -69,6 +70,16 @@ const scenarios = [
   { name: 'generation-removed', ids: '019b', kind: 'generation', mode: 'removed' },
   { name: 'generation-appeared', ids: '020', kind: 'generation', mode: 'appeared' },
   { name: 'generation-unrelated', ids: '017(reissue)', kind: 'generation', mode: 'unrelated' },
+  { name: 'generation-lifecycle', ids: '023a', kind: 'lifecycle' },
+  { name: 'generation-disable-totp', ids: '023b', kind: 'limit', operation: 'disable', factor: 'totp', initial: 'normal' },
+  { name: 'generation-disable-recovery', ids: '023c', kind: 'limit', operation: 'disable', factor: 'recovery', initial: 'normal' },
+  ...['verify', 'reissue', 'disable-totp', 'disable-recovery'].flatMap(operation =>
+    ['near', 'max'].map(initial => ({
+      name: 'generation-limit-' + operation + '-' + initial, ids: '024',
+      kind: 'limit', operation: operation.startsWith('disable') ? 'disable' : operation,
+      factor: operation === 'disable-recovery' ? 'recovery' : 'totp', initial,
+    }))),
+  { name: 'generation-max-consume', ids: '024', kind: 'limit', operation: 'consume', initial: 'max' },
 ];
 const args = process.argv.slice(2);
 const repeatArg = args.find(arg => arg.startsWith('--repeat='));
@@ -639,6 +650,228 @@ async function runGeneration(s, iteration, endpoints) {
     witness: true}));
 }
 
+/** Call an actual route with ordinary JSON and optional authenticated session.
+ * Empty responses (204/500) remain null; credential payloads are never logged.
+ */
+async function callApi(endpoint, path, method = 'POST', body, token) {
+  return fetch(new URL(path, endpoint), {
+    method,
+    headers: { ...(body === undefined ? {} : {'content-type': 'application/json'}),
+      ...(token ? {cookie: 'hk_session=' + token} : {}) },
+    ...(body === undefined ? {} : {body: JSON.stringify(body)}),
+    signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15000)]),
+  }).then(async response => {
+    const raw = await response.text();
+    return {status: response.status, body: raw ? JSON.parse(raw) : null,
+      cookie: response.headers.get('set-cookie')};
+  }).catch(() => ({status: -1}));
+}
+
+/** Seed only a synthetic authenticated session, never bypass route auth. */
+async function seedManagementSession(id) {
+  const token = randomBytes(32).toString('base64url');
+  await db.authSession.create({data: {userId: id, tokenHash: hash(token),
+    expiresAt: new Date(Date.now() + 300000)}});
+  return token;
+}
+
+/** Assert that login changes only the expected code membership/generation,
+ * claims the specified challenge and adds exactly one live linked session.
+ */
+async function checkGenerationLogin(endpoint, id, challengeId, input, expectedCodes, generation) {
+  const before = await snapshot(id);
+  const result = await callApi(endpoint, '/api/auth/login/totp', 'POST', {challengeId, ...input});
+  checkResponse(result, 200);
+  const after = await snapshot(id);
+  checkGeneration(after.user, generation);
+  assert.deepEqual(after.user.recoveryCodes, expectedCodes);
+  assert.equal(after.user.totpSecretEnc, before.user.totpSecretEnc);
+  assert.equal(after.user.totpEnabled, true);
+  assert.equal(after.user.totpFailCount, before.user.totpFailCount);
+  assert.ok(after.user.lastLoginAt instanceof Date);
+  assert.deepEqual(after.challenges, before.challenges.map(row =>
+    row.id === challengeId ? {...row, used: true} : row));
+  const newSessions = after.sessions.filter(row => !before.sessions.some(old => old.id === row.id));
+  assert.equal(newSessions.length, 1);
+  assert.equal(newSessions[0].revokedAt, null);
+  assert.ok(newSessions[0].deviceId);
+  assert.deepEqual(after.sessions.filter(row => row.id !== newSessions[0].id), before.sessions);
+  assert.equal(after.attempt?.failCount ?? 0, 0);
+  assert.equal(after.attempt?.lockedUntil ?? null, null);
+  return after;
+}
+
+/** Confirm management success against the documented state transition. */
+function checkManagementCommit(operation, result, before, after, generation) {
+  checkGeneration(after.user, generation);
+  // No management operation below is a login or creates a new session.
+  assert.deepEqual(after.sessions, before.sessions);
+  assert.deepEqual(after.challenges, before.challenges);
+  assert.equal(after.user.lastLoginAt?.getTime() ?? null, before.user.lastLoginAt?.getTime() ?? null);
+  if (operation === 'disable') {
+    assert.equal(result.status, 204);
+    assert.equal(result.body, null);
+    assert.equal(result.cookie, null);
+    assert.equal(after.user.totpEnabled, false);
+    assert.equal(after.user.totpSecretEnc, null);
+    assert.equal(after.user.recoveryCodes, null);
+    assert.equal(after.user.totpFailCount, 0);
+    return [];
+  }
+  const codes = checkIssuedCodes(result);
+  assert.deepEqual(after.user.recoveryCodes, codes.map(hash));
+  assert.equal(after.user.totpEnabled, true);
+  if (operation === 'verify') {
+    assert.equal(after.user.totpSecretEnc, before.user.totpPendingSecretEnc);
+    assert.equal(after.user.totpPendingSecretEnc, null);
+    assert.equal(after.user.totpFailCount, 0);
+  } else {
+    assert.equal(after.user.totpSecretEnc, before.user.totpSecretEnc);
+    assert.equal(after.user.totpPendingSecretEnc, before.user.totpPendingSecretEnc);
+  }
+  return codes;
+}
+
+/** Exercise individual generation-changing operations at normal and int64
+ * boundary values. Initial state is synthetic; operation goes through HTTP.
+ */
+async function runGenerationLimit(s, iteration, endpoints) {
+  const f = await boundaryFixture(s, iteration, 1);
+  const {authenticator} = require('otplib');
+  const totpSecret = authenticator.generateSecret();
+  const sealed = sealTotpSecret(totpSecret, env.TOTP_SECRET_KEY);
+  const initial = s.initial === 'normal' ? 7n : s.initial === 'near' ? MAX_GENERATION - 1n : MAX_GENERATION;
+  const verifying = s.operation === 'verify';
+  const original = ['RABC-2345', 'SABC-2345'];
+  await db.user.update({where: {id: f.id}, data: {
+    recoveryCodeGeneration: initial, totpEnabled: !verifying,
+    totpSecretEnc: verifying ? null : sealed, totpPendingSecretEnc: verifying ? sealed : null,
+    recoveryCodes: verifying ? require('@prisma/client').Prisma.DbNull : original.map(hash),
+  }});
+  const token = await seedManagementSession(f.id);
+  await db.$executeRawUnsafe('DELETE FROM "_MfaRaceWitness" WHERE userId = ?', f.id);
+  const before = await snapshot(f.id);
+  checkGeneration(before.user, initial);
+  if (s.operation === 'consume') {
+    await checkGenerationLogin(endpoints[0], f.id, f.challenges[0],
+      {recoveryCode: original[0]}, [hash(original[1])], initial);
+  } else {
+    const path = '/api/auth/totp/' + (s.operation === 'reissue' ? 'recovery/reissue' : s.operation);
+    const input = s.factor === 'recovery' ? {recoveryCode: original[0]} :
+      {code: authenticator.generate(totpSecret)};
+    const result = await callApi(endpoints[0], path, 'POST', input, token);
+    const after = await snapshot(f.id);
+    if (initial === MAX_GENERATION) {
+      checkOverflowResponse(result, s.operation === 'disable');
+      assert.deepEqual(after, before, 'Overflow must leave complete state unchanged');
+      assert.equal((await witness(f.id)).length, 0);
+    } else {
+      checkManagementCommit(s.operation, result, before, after, initial + 1n);
+    }
+  }
+  assert.deepEqual(await snapshot(f.other), f.otherBefore);
+  assert.equal((await witness(f.other)).length, 0);
+  console.log(JSON.stringify({scenario: s.name, ids: s.ids, iteration, pass: true,
+    generation: (await snapshot(f.id)).user.recoveryCodeGeneration.toString(), witness: true}));
+}
+
+/** Register through the real route, then follow the full generation lifecycle. */
+async function runGenerationLifecycle(s, iteration, endpoints) {
+  const group = s.name + '-' + iteration;
+  const other = await boundaryFixture(s, iteration, 0);
+  const username = 'registered-' + group;
+  const registered = await callApi(endpoints[0], '/api/auth/register', 'POST',
+    {userId: username, password: randomBytes(24).toString('hex')});
+  assert.equal(registered.status, 200);
+  assert.deepEqual(registered.body, {ok: true});
+  const registeredUser = await db.user.findUniqueOrThrow({where: {userId: username}});
+  const id = registeredUser.id;
+  checkGeneration(registeredUser, 0n);
+  const token = await seedManagementSession(id);
+  const {authenticator} = require('otplib');
+  const management = (path, body, method = 'POST') =>
+    callApi(endpoints[0], '/api/' + path, method, body, token);
+  const setup = await management('auth/totp/setup');
+  assert.equal(setup.status, 200);
+  assert.ok(setup.body?.ok && typeof setup.body.otpauthUrl === 'string');
+  const totpSecret = new URL(setup.body.otpauthUrl).searchParams.get('secret');
+  assert.ok(totpSecret);
+  let before = await snapshot(id);
+  checkGeneration(before.user, 0n);
+  assert.ok(before.user.totpPendingSecretEnc);
+  assert.equal(before.user.totpEnabled, false);
+  assert.equal(before.user.totpSecretEnc, null);
+  assert.equal(before.user.recoveryCodes, null);
+  // Failure must not advance generation (invalid request is deterministic).
+  const rejected = await management('auth/totp/verify', {code: 'invalid'});
+  assert.equal(rejected.status, 400);
+  assert.deepEqual(await snapshot(id), before);
+  const verified = await management('auth/totp/verify', {code: authenticator.generate(totpSecret)});
+  let after = await snapshot(id);
+  checkManagementCommit('verify', verified, before, after, 1n);
+  before = after;
+  const reissued = await management('auth/totp/recovery/reissue', {code: authenticator.generate(totpSecret)});
+  after = await snapshot(id);
+  const codes = checkManagementCommit('reissue', reissued, before, after, 2n);
+  const rejectedReissue = await management('auth/totp/recovery/reissue', {code: 'invalid'});
+  assert.equal(rejectedReissue.status, 400);
+  assert.deepEqual(await snapshot(id), after);
+  const setting = await management('settings/user', {displayName: 'Synthetic fixture'}, 'PUT');
+  assert.equal(setting.status, 200);
+  const named = await snapshot(id);
+  checkGeneration(named.user, 2n);
+  assert.equal(named.user.userName, 'Synthetic fixture');
+  assert.deepEqual(named.user.recoveryCodes, codes.map(hash));
+  const read = await management('settings/user', undefined, 'GET');
+  assert.equal(read.status, 200);
+  assert.ok(read.body?.ok === true);
+  assert.ok(!Object.hasOwn(read.body.user, 'recoveryCodeGeneration'));
+  assert.deepEqual(await snapshot(id), named);
+
+  // Restart both independent processes on the same isolated DB; verify no
+  // implicit generation update and keep the existing management token.
+  for (const entry of servers.filter(entry => !entry.closed)) {
+    entry.child.kill();
+    await Promise.race([entry.finished, delay(3000)]);
+    if (!entry.closed) entry.child.kill('SIGKILL');
+    await Promise.race([entry.finished, delay(3000)]);
+    assert.ok(entry.closed, 'Server did not stop');
+  }
+  endpoints.splice(0, 2, await startServer(await freePort()), await startServer(await freePort()));
+  assert.deepEqual(await snapshot(id), named);
+  const afterRestartRead = await management('settings/user', undefined, 'GET');
+  assert.equal(afterRestartRead.status, 200);
+  assert.ok(afterRestartRead.body?.ok === true);
+  assert.deepEqual(await snapshot(id), named);
+
+  const freshChallenge = async label => {
+    const challengeId = id + '-' + label;
+    await db.loginChallenge.create({data: {id: challengeId, userId: id,
+      expiresAt: new Date(Date.now() + 300000)}});
+    return challengeId;
+  };
+  await checkGenerationLogin(endpoints[1], id, await freshChallenge('totp'),
+    {code: authenticator.generate(totpSecret)}, codes.map(hash), 2n);
+  for (let i = 0; i < codes.length; i++) {
+    await checkGenerationLogin(endpoints[i % 2], id, await freshChallenge('recover-' + i),
+      {recoveryCode: codes[i]}, codes.slice(i + 1).map(hash), 2n);
+  }
+  before = await snapshot(id);
+  assert.deepEqual(before.user.recoveryCodes, []);
+  const rejectedDisable = await management('auth/totp/disable', {recoveryCode: 'INVALID-FIXTURE'});
+  assert.equal(rejectedDisable.status, 401);
+  assert.deepEqual(await snapshot(id), before);
+  const disabled = await management('auth/totp/disable', {code: authenticator.generate(totpSecret)});
+  after = await snapshot(id);
+  checkManagementCommit('disable', disabled, before, after, 3n);
+  assert.deepEqual(await snapshot(other.id), other.before);
+  assert.deepEqual(await snapshot(other.other), other.otherBefore);
+  assert.equal((await witness(other.id)).length, 0);
+  assert.equal((await witness(other.other)).length, 0);
+  console.log(JSON.stringify({scenario: s.name, ids: s.ids, iteration, pass: true,
+    generation: '3', witness: true}));
+}
+
 try {
   stage = 'target build';
   await stat(resolve(root, '.next/BUILD_ID'));
@@ -675,6 +908,8 @@ try {
       if (s.kind === 'guard') await runGuard(s, iteration, endpoints);
       else if (s.kind === 'lock') await runLock(s, iteration, endpoints);
       else if (s.kind === 'generation') await runGeneration(s, iteration, endpoints);
+      else if (s.kind === 'limit') await runGenerationLimit(s, iteration, endpoints);
+      else if (s.kind === 'lifecycle') await runGenerationLifecycle(s, iteration, endpoints);
       else await runScenario(s, iteration, endpoints);
     }
   }

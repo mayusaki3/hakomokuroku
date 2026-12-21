@@ -1407,3 +1407,12 @@ URLは格納しない。
 - snapshot runnerに019a/019b/020/017再発行副ケースの4件を追加（計44件）。S1の旧受付を停止しS2で正規再発行APIを実行する。発行世代7n→8n・10件集合・関連状態・旧要求拒否後のcounter/witnessを検証する。決定的生成値のtest-only fixture接続契約は詳細仕様3.7へ記録（route側未実装、認証迂回不可、通常運用無効を要検証）。既存runnerモードは維持。
 - 実測：新規fixture自己テスト4/4 PASS、既存Nodeを含む13/13 PASS、対象helper3ファイルのlines/branches/functions各100%（テストファイル除外、statement個別指標なし）。Python観測自己テスト5/5 PASS。runner構文・44件一覧（重複なし）PASS、実HTTP起動は .next/BUILD_ID 不在で事前条件未成立。実際の再発行・生成fixture安全gate・新schema・認証route単体は未実測。親ID合格ではない。
 - 次工程：MFA-RACE-023/024の世代正常更新範囲・int64境界、残存固定時刻/GC/再試行等のテストコード、移行テストを順次整備。本番schema/migration/route・実DB・GCは未変更。HLDocS validator未実施。GC-R01継続中。
+
+
+### 21.31 発行世代ライフサイクル・int64境界テストコード先行整備（2026-12-22）
+
+- develop `af086a98c41ae51fa3aa945cfece70d2c1eb5077` の詳細テスト仕様、setup/verify/reissue/disable API仕様、各現行route、登録・設定・ログインroute、schema、snapshot runnerを確認。ローカルrunner/再発行fixtureのGit blob SHA一致を確認して編集。
+- `mfa-generation-oracle.selftest.mjs` を先行作成しhelper未存在での失敗を確認後、`mfa-generation-oracle.mjs` を追加。023-G02/024-G01/G03で発行応答、BigInt int64境界・overflow応答を検証。
+- runnerに023ライフサイクルと残数ありdisable各認証方法3件、024のverify/reissue/disable（TOTP・Recovery Code）MAX-1/MAX計8件とMAX通常消費1件を追加（計56件）。実登録・合成Session・実管理API・実TOTP/Recovery Code認証、設定更新/参照、同一隔離DBで2process再起動、全10件消費を試験。MAX拒否は完全snapshot・witness不変を要求する。詳細仕様3.8と競合計画に反映。
+- 実測：新規oracle3/3 PASS、既存Nodeを含む16/16 PASS、対象helper4ファイルlines/branches/functions各100%（テストファイル除外・statement個別指標なし）、Python観測5/5 PASS。構文・56件一覧重複なし。実HTTP起動は .next/BUILD_ID 不在で事前条件未成立。実際の世代推移・MAX境界・原子性・再起動は未実測。失敗操作は一部、任意途中故障rollback・固定時刻・実GC等も未検証。親ID合格ではない。
+- 次工程：MFA-RACE-025（再試行/rollback）および026（期限/GC）のテスト整備、残存副ケース、移行テストへ進む。本番schema/migration/route・実DB・GCは変更なし。HLDocS validator未実施。GC-R01継続中。

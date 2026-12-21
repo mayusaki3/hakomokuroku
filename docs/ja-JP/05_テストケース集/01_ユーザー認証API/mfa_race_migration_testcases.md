@@ -278,6 +278,39 @@ node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=generatio
 
 独立fixture自己テスト4/4 PASS（helperのline/branch/function各100%、statement個別指標なし）。runner構文・44件一覧PASS。対象build不在のため実HTTPは事前条件未成立。実際の再発行、受付・確定順、新schema、生成fixtureの安全gate、対象routeの単体テストは未検証で、親ID合格とはしない。
 
+### 3.8 発行世代ライフサイクル・int64境界（先行テストコード）
+
+同じsnapshot runnerに12シナリオを追加（全56件）。管理操作は実HTTPを使用し、Sessionは隔離DBに合成作成する。初期状態設定以外はDB直接更新で管理操作を代用しない。
+
+| scenario | 親ID | 検証内容 |
+|---|---|---|
+| generation-lifecycle | MFA-RACE-023a | registerで0n、setupで維持、verifyで1n、reissueで2n、通常設定更新・参照・2process再起動・TOTP login・Recovery Code全10件の個別消費で2n維持、残数0のTOTP disableで3n。失敗操作も世代維持。 |
+| generation-disable-totp / generation-disable-recovery | MFA-RACE-023b/c | 残存Codeあり、独立fixture 7nで各再認証方法のdisableを実行し8n・Code=null・MFA無効を検証。 |
+| generation-limit-verify-near/max | MFA-RACE-024 | pending secretありMFA未有効、MAX-1→MAXの正常発行／MAXの拒否。 |
+| generation-limit-reissue-near/max | MFA-RACE-024 | MFA有効、MAX-1→MAXの正常再発行／MAXの拒否。 |
+| generation-limit-disable-totp-near/max | MFA-RACE-024 | 残存CodeありTOTP認証、MAX-1→MAXの正常無効化／MAXの拒否。 |
+| generation-limit-disable-recovery-near/max | MFA-RACE-024 | 残存CodeありRecovery Code認証、MAX-1→MAXの正常無効化／MAXの拒否。 |
+| generation-max-consume | MFA-RACE-024 | MAXでも通常Recovery Code消費は成功、世代維持、当該Codeだけ削除。 |
+
+MAX=9223372036854775807n（signed int64）。Numberへの変換なしでPrisma値を厳密比較する。発行成功応答の10件・形式・一意性、DBのhash集合、MFA状態、pending昇格、無効化204・空bodyを確認。MAXからの発行世代加算は500とし、新規Code・Cookieを返さず、操作直前と直後のUser/Challenge/Session/専用counterおよびwitnessの完全不変を確認する。disableの500 bodyは個別仕様の扱いに従い、成功・Code返却を禁止する。成功後の通常loginはChallenge claim・Session増分1・既存Session維持も確認。別User不変を確認する。
+
+023aの失敗操作はverify/reissueの不正形式入力、disableの無効Recovery Codeを使用する。全認証失敗パターンの単体回帰、独立全無効化API（未実装）、実transaction故障注入・再試行は別途実施する。今回のMAX拒否は境界での原子性確認であり、任意の途中例外が発生した場合のrollback証明ではない。
+
+| 独立副ID | oracle検証 |
+|---|---|
+| MFA-RACE-024-G01 | MAXのBigInt厳密比較、Number/string・範囲外・不一致の拒否 |
+| MFA-RACE-023-G02 | 正常発行応答の形式・件数・一意性・余計な情報の拒否 |
+| MFA-RACE-024-G03 | 500・Code/Cookieを含めない境界応答 |
+
+```sh
+node --test --experimental-test-coverage --test-coverage-exclude='**/*.selftest.mjs' --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 apps/web/tests/mfa-generation-oracle.selftest.mjs
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=generation-lifecycle
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=generation-limit-verify-max
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=generation-max-consume
+```
+
+oracle自己テスト3/3 PASS（line/branch/function各100%、statement個別指標なし）。runner構文・56件一覧PASS。対象build不在のため実HTTPは事前条件未成立。実際の登録からの世代推移、MAX境界、原子性、再起動後の状態、実route単体は未検証であり親ID合格とはしない。
+
 ## 4. MFA-MIG 詳細テストケース（8件）
 
 ### 4.1 既存DB fixture M
