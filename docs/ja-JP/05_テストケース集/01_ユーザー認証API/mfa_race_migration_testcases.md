@@ -311,6 +311,45 @@ node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=generatio
 
 oracle自己テスト3/3 PASS（line/branch/function各100%、statement個別指標なし）。runner構文・56件一覧PASS。対象build不在のため実HTTPは事前条件未成立。実際の登録からの世代推移、MAX境界、原子性、再起動後の状態、実route単体は未検証であり親ID合格とはしない。
 
+### 3.9 最終transactionの再試行・期限境界（先行テストコード）
+
+snapshot runnerに21シナリオを追加（全77件）。初期g=7n、F=2、L=nullの独立fixtureを使用。R/Xは有効/無効Recovery Code、TOTPは実時刻で生成した正しいTOTP。旧要求受付を停止し、独立DB接続による読み取りで各境界を確認する。
+
+| scenario（{R,X}は各1件） | 親ID | 期待 |
+|---|---|---|
+| retry-{R,X}-unchanged | 025 | 初回書込みrollback、再試行200（F=0）/400（F=3）を1回確定 |
+| retry-{R,X}-fatal | 025 | 回復不能例外500・Cookieなし、完全snapshot/witness不変 |
+| retry-{R,X}-reissue | 025 | rollback後に正規reissueでg+1、同一Rまたは無効Xを新setに含める。旧R=404、旧X=400/F=3 |
+| retry-{R,X}-locked | 025 | rollback後に専用ロック確定（合成状態）、429・追加更新なし |
+| retry-R-consumed | 025 | rollback後にS2の正規loginでRを消費、S1=404・追加更新なし |
+| retry-{R,X}-expiry / -expiry-deleted | 025/026-F | rollback後に最終判定時刻=expiry、行あり/削除済とも404・非加算 |
+| expiry-{R,X,TOTP}-equal / -deleted | 026-D/E | 受付済み、最終判定時刻=expiry、行あり/削除済とも404・非加算 |
+| expiry-{R,X}-before | 026-G（一部） | 最終判定時刻=expiry−1msで200/400確定、後から期限到達行を削除しても認証状態不変 |
+
+#### テスト接続契約（未実装）
+
+従来のtest-mode/loopback/secret/group/request ID検証と通常運用無効化を前提とする。追加の `x-mfa-race-test-control: 1` はrunner所有の私有group内の以下のfixtureを明示的に利用する。パス・認証情報のclient指定、通常起動での利用、認証迂回、グローバル時刻変更は禁止。対応するroute側の実装・安全性テストは後続。
+
+- `<request-id>.fault.json` = `{"attempt":1,"kind":"retryable"|"fatal"}`（実JSONはkindのいずれか）。最終transaction内の成功/失敗書込み後、COMMIT前の1回目だけ例外注入。実際の再試行対象となるエラー分類を通ること。書込みが実行された後に `<request-id>.faulted.json` = `{"attempt":1,"phase":"before-commit","candidate":"success"|"failure"}` を排他的に作成し、例外を送出する。診断markerはDB確定や認証判断の根拠に使用しない。
+- retryableの場合はrollback完了後、write transactionを保持せず `<request-id>-retry.ready` を作成し、独立releaseを有限時間待機する。初回受付情報は保持、次の最終transactionの最新状態を再確認する。controllerはこの時点で完全snapshotとwitnessが受付前に一致することを確認してから別操作または時刻変更を確定し、再試行を解放する。fatalでは再試行せず500。
+- `<request-id>.clock.json` = `{"now":"ISO-8601 UTC"}`。当該loginの最終期限判定にだけ適用するfixture時刻（初回受付、TOTP生成・検証、他要求、全体時計には適用しない）。初回rollback確認後に作成可能とし、再試行では最新値を読み取る。等号境界をsleepやDate.nowの偶然一致で代用しない。
+- 期限切れ行の削除は現段階ではrunnerが対象ID・User・expiresAt<=cutoffで直接実行する合成操作。実際のLoginChallenge GC、リース、バッチ、used/unused全件選別、スケジュールを検証したとは扱わない。026-A/B、E/F/Gの実GC経路、025の実DB競合エラー分類と単体故障注入等は残作業。旧027/028の安全gateを満たし、全テスト合格までGC有効化不可。
+
+| 独立副ID | oracle検証 |
+|---|---|
+| MFA-RACE-025-R01 | 成功claim/Session各1件、正しいreset、余分な書込みの拒否 |
+| MFA-RACE-025-R02 | 失敗counter遷移1件、余分な書込み・ロックの拒否 |
+| MFA-RACE-025-R03 | 404/429/500の確定書込み0件 |
+
+```sh
+node --test --experimental-test-coverage --test-coverage-exclude='**/*.selftest.mjs' --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 apps/web/tests/mfa-retry-oracle.selftest.mjs
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=retry-R-unchanged
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=retry-X-expiry-deleted
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=expiry-TOTP-equal
+```
+
+oracle自己テスト3/3 PASS（line/branch/function各100%、statement個別指標なし）。runner構文・77件一覧PASS、対象build不在で実HTTPは事前条件未成立。実際のrollback/再試行/期限判定・route gate・実GCは未実測であり、025/026の親ID合格とはしない。
+
 ## 4. MFA-MIG 詳細テストケース（8件）
 
 ### 4.1 既存DB fixture M

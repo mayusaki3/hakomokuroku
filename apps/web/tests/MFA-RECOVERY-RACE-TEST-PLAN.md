@@ -213,3 +213,8 @@ Four additional scenarios bring the snapshot runner to 44. The old login admissi
 ### Generation lifecycle and signed int64 limits (2026-12-22)
 
 The snapshot runner now lists 56 scenarios (44 prior + 12). See detailed testcase specification section 3.8 for lifecycle, remaining-code disable, verify/reissue/disable near/MAX and MAX consumption tests. Operations use real HTTP with isolated synthetic authentication fixtures, except setup of the initial boundary values. Generation values are compared as BigInt; overflow cases compare complete before/after snapshots and witness rows. An independent oracle has three passing self-tests with 100% Node line/branch/function coverage (no separate statement metric). Actual HTTP remains blocked at missing target build; no claim of route, transaction rollback, or migration validation. Production code/schema/migrations remain unchanged.
+
+
+### Transaction retry and expiration boundary (2026-12-22)
+
+The snapshot runner lists 77 scenarios (56 prior + 21). Section 3.9 of the detailed testcase specification records the one-shot pre-commit fault, post-rollback barrier, per-request final-guard clock and the expected transitions. These are test-only connection contracts, not implemented runtime hooks. The controller verifies the independently read state and committed witness before resuming retry, and simulates an expired-row deletion only on its own disposable DB. Actual GC job/lease/batch behavior and exact runtime retry classification remain unverified. Three new independent oracle self-tests passed with 100% Node line/branch/function coverage (no separate statement metric). Syntax/list passed; HTTP startup stopped at missing build. Production code/schema/migrations/GC remain unchanged.

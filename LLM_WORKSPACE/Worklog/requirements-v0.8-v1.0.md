@@ -1416,3 +1416,12 @@ URLは格納しない。
 - runnerに023ライフサイクルと残数ありdisable各認証方法3件、024のverify/reissue/disable（TOTP・Recovery Code）MAX-1/MAX計8件とMAX通常消費1件を追加（計56件）。実登録・合成Session・実管理API・実TOTP/Recovery Code認証、設定更新/参照、同一隔離DBで2process再起動、全10件消費を試験。MAX拒否は完全snapshot・witness不変を要求する。詳細仕様3.8と競合計画に反映。
 - 実測：新規oracle3/3 PASS、既存Nodeを含む16/16 PASS、対象helper4ファイルlines/branches/functions各100%（テストファイル除外・statement個別指標なし）、Python観測5/5 PASS。構文・56件一覧重複なし。実HTTP起動は .next/BUILD_ID 不在で事前条件未成立。実際の世代推移・MAX境界・原子性・再起動は未実測。失敗操作は一部、任意途中故障rollback・固定時刻・実GC等も未検証。親ID合格ではない。
 - 次工程：MFA-RACE-025（再試行/rollback）および026（期限/GC）のテスト整備、残存副ケース、移行テストへ進む。本番schema/migration/route・実DB・GCは変更なし。HLDocS validator未実施。GC-R01継続中。
+
+
+### 21.32 最終transaction再試行・期限境界テストコード先行整備（2026-12-22）
+
+- develop `9a2c93d5246220cdd7c58f7160d36e4711bb1337` の詳細テスト仕様、login/totp API仕様、共通定期削除機構、schema、snapshot runner、witness DDL、バリアを確認。ローカルrunner/DDLのGit blob SHA一致を確認。現行treeにLoginChallenge GCジョブ実装は確認できない。
+- `mfa-retry-oracle.selftest.mjs` を先行作成しhelper未存在の失敗確認後、`mfa-retry-oracle.mjs` を追加。025-R01〜R03で成功一意、失敗加算一意、非加算/500時の確定書込み0を検証。
+- runnerに21シナリオ追加（計77）。025の成功/失敗候補rollback・fatal・状態変化（R消費/正規再発行/合成ロック/期限）と026-D/E/F/Gの固定時刻・行有無・先行認証確定を試験する構成。初回write後COMMIT前の一時/回復不能例外、rollback後の独立release、最終期限判定のみの時刻fixtureを詳細仕様3.9に記録。route側未実装。期限削除は隔離DB上の合成操作であり実GC動作証明ではない。
+- 実測：新規oracle3/3 PASS、既存含むNode19/19 PASS、対象helper5ファイルのlines/branches/functions各100%（テストファイル除外・statement個別指標なし）、Python観測自己テスト5/5 PASS。runner構文・77件一覧（重複なし）PASS、実HTTP起動は .next/BUILD_ID 不在で事前条件未成立。実rollback/再試行/時刻境界/実GC/安全gate未実測。親ID合格ではない。
+- 次工程：残存競合副ケース（008受付前、016実DB競合・終了、022厳密境界、027/028安全gate等）、MFA-MIGテストコード整備および実GC接続の検証計画を進める。本番schema/migration/route・実DB・GC変更なし。HLDocS validator未実施。GC-R01継続中。

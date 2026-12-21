@@ -22,6 +22,7 @@ import { waitReady, release } from './mfa-controlled-barrier.mjs';
 import { checkUnlockedTrace } from './mfa-race-unlocked-oracle.mjs';
 import { makeReissueFixture, sealTotpSecret, checkReissueResult } from './mfa-reissue-fixture.mjs';
 import { MAX_GENERATION, checkGeneration, checkIssuedCodes, checkOverflowResponse } from './mfa-generation-oracle.mjs';
+import { checkRetryWrites } from './mfa-retry-oracle.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(join(root, 'package.json'));
@@ -80,6 +81,20 @@ const scenarios = [
       factor: operation === 'disable-recovery' ? 'recovery' : 'totp', initial,
     }))),
   { name: 'generation-max-consume', ids: '024', kind: 'limit', operation: 'consume', initial: 'max' },
+  ...['R', 'X'].flatMap(candidate => [
+    { name: 'retry-' + candidate + '-unchanged', ids: '025', kind: 'retry', candidate, fault: 'retryable', expected: candidate === 'R' ? 200 : 400 },
+    { name: 'retry-' + candidate + '-fatal', ids: '025', kind: 'retry', candidate, fault: 'fatal', expected: 500 },
+    { name: 'retry-' + candidate + '-reissue', ids: '025', kind: 'retry', candidate, fault: 'retryable', change: 'reissue', expected: candidate === 'R' ? 404 : 400 },
+    { name: 'retry-' + candidate + '-locked', ids: '025', kind: 'retry', candidate, fault: 'retryable', change: 'locked', expected: 429 },
+    { name: 'retry-' + candidate + '-expiry', ids: '025/026f', kind: 'retry', candidate, fault: 'retryable', change: 'expiry', expected: 404 },
+    { name: 'retry-' + candidate + '-expiry-deleted', ids: '025/026f(partial)', kind: 'retry', candidate, fault: 'retryable', change: 'expiry-deleted', expected: 404 },
+    { name: 'expiry-' + candidate + '-before', ids: '026g(partial)', kind: 'retry', candidate, change: 'before-expiry', expected: candidate === 'R' ? 200 : 400 },
+  ]),
+  { name: 'retry-R-consumed', ids: '025', kind: 'retry', candidate: 'R', fault: 'retryable', change: 'consumed', expected: 404 },
+  ...['R', 'X', 'TOTP'].flatMap(candidate => [
+    { name: 'expiry-' + candidate + '-equal', ids: '026d', kind: 'retry', candidate, change: 'expiry', expected: 404 },
+    { name: 'expiry-' + candidate + '-deleted', ids: '026e(partial)', kind: 'retry', candidate, change: 'expiry-deleted', expected: 404 },
+  ]),
 ];
 const args = process.argv.slice(2);
 const repeatArg = args.find(arg => arg.startsWith('--repeat='));
@@ -152,7 +167,7 @@ async function startServer(port) {
 }
 
 /** Every request uses a separate ID; pending fetch errors are captured, not leaked. */
-function submit(endpoint, challengeId, code, group, requestId) {
+function submit(endpoint, challengeId, code, group, requestId, testControl = false) {
   return fetch(endpoint, {
     method: 'POST',
     headers: {
@@ -161,9 +176,10 @@ function submit(endpoint, challengeId, code, group, requestId) {
         'x-mfa-race-test-secret': secret,
         'x-mfa-race-test-group': group,
         'x-mfa-race-test-request-id': requestId,
+        ...(testControl ? {'x-mfa-race-test-control': '1'} : {}),
       } : {}),
     },
-    body: JSON.stringify({ challengeId, recoveryCode: code }),
+    body: JSON.stringify({ challengeId, ...(typeof code === 'string' ? {recoveryCode: code} : code) }),
     signal: AbortSignal.any([abort.signal, AbortSignal.timeout(30000)]),
   }).then(async response => ({
     status: response.status, body: await response.json(),
@@ -181,7 +197,7 @@ function checkResponse(result, status) {
   } else {
     assert.ok(result.body?.ok === false &&
       result.body?.error === ({
-        400: 'auth_failed', 401: 'unauthorized', 404: 'not_found', 429: 'too_many_attempts',
+        400: 'auth_failed', 401: 'unauthorized', 404: 'not_found', 429: 'too_many_attempts', 500: 'internal_error',
       })[status], 'Failure body mismatch');
     assert.equal(result.cookie, null, 'Failure must not set cookie');
   }
@@ -872,6 +888,133 @@ async function runGenerationLifecycle(s, iteration, endpoints) {
     generation: '3', witness: true}));
 }
 
+/** Write only synthetic test-control data under the runner's private group.
+ * Future route hook must be disabled in ordinary deployment, validate the
+ * test gate, and never allow input to select arbitrary files or bypass auth.
+ */
+async function controlFile(f, id, suffix, value) {
+  await writeFile(join(f.control, id + suffix), JSON.stringify(value),
+    {flag: 'wx', mode: 0o600});
+}
+
+/** Controlled deletion of the target isolated row, not the actual GC job.
+ * Uses the agreed expiry predicate, never touches another fixture's rows.
+ */
+async function deleteExpiredFixture(f, cutoff) {
+  const removed = await db.loginChallenge.deleteMany({where: {
+    id: f.challenges[0], userId: f.id, expiresAt: {lte: cutoff},
+  }});
+  assert.equal(removed.count, 1);
+}
+
+/** Verify rollback before retry and assert only the final committed request
+ * delta. Fixed-clock cases exercise the final guard without sleeping.
+ */
+async function runRetryScenario(s, iteration, endpoints) {
+  const f = await boundaryFixture(s, iteration, s.change === 'consumed' ? 2 : 1);
+  const {authenticator} = require('otplib');
+  const totpSecret = authenticator.generateSecret();
+  // Match the real reissue fixture's R/X values when a generation change is required.
+  const issuedFixture = makeReissueFixture(s.candidate === 'R' ? 'aba' : 'appeared');
+  const original = issuedFixture.original;
+  const input = s.candidate === 'TOTP' ? {code: authenticator.generate(totpSecret)} :
+    {recoveryCode: issuedFixture.input};
+  await db.user.update({where: {id: f.id}, data: {
+    totpSecretEnc: sealTotpSecret(totpSecret, env.TOTP_SECRET_KEY),
+    recoveryCodes: original.map(hash),
+  }});
+  await db.mfaLoginAttempt.update({where: {userId: f.id}, data: {failCount: 2}});
+  const token = s.change === 'reissue' ? await seedManagementSession(f.id) : null;
+  await db.$executeRawUnsafe('DELETE FROM "_MfaRaceWitness" WHERE userId = ?', f.id);
+  const admitted = await snapshot(f.id);
+  const expiry = admitted.challenges.find(c => c.id === f.challenges[0]).expiresAt;
+  const id = 'req-login';
+  if (s.fault) await controlFile(f, id, '.fault.json', {attempt: 1, kind: s.fault});
+  const pending = submit(endpoints[0], f.challenges[0], input, f.group, id, true);
+  await waitReady(f.control, [id]);
+  assert.deepEqual(await snapshot(f.id), admitted);
+  assert.equal((await witness(f.id)).length, 0);
+
+  // For faults, the first transaction must perform writes at the normal time
+  // then roll back before notifying the controller outside the transaction.
+  if (s.fault) {
+    await release(f.control, id);
+    if (s.fault === 'retryable') {
+      await waitReady(f.control, [id + '-retry']);
+      assert.deepEqual(await snapshot(f.id), admitted, 'First transaction did not roll back');
+      assert.equal((await witness(f.id)).length, 0, 'Rolled-back writes became observable');
+    } else {
+      checkResponse(await pending, 500);
+      assert.deepEqual(await snapshot(f.id), admitted);
+      assert.equal((await witness(f.id)).length, 0);
+    }
+    const marker = JSON.parse(await readFile(join(f.control, id + '.faulted.json'), 'utf8'));
+    assert.deepEqual(marker, {attempt: 1, phase: 'before-commit',
+      candidate: s.candidate === 'X' ? 'failure' : 'success'});
+  }
+
+  if (s.fault !== 'fatal') {
+    if (s.change === 'consumed') {
+      await checkGenerationLogin(endpoints[1], f.id, f.challenges[1],
+        {recoveryCode: original[0]}, [hash(original[1])], 7n);
+    } else if (s.change === 'reissue') {
+      const reissueId = 'req-reissue';
+      await controlFile(f, reissueId, '.reissue.json', issuedFixture.replacement);
+      const result = await submitReissue(endpoints[1], token,
+        authenticator.generate(totpSecret), f.group, reissueId);
+      checkReissueResult(result, issuedFixture.replacement);
+      const changed = await snapshot(f.id);
+      assert.deepEqual(changed.user, {...admitted.user, updatedAt: changed.user.updatedAt,
+        recoveryCodes: issuedFixture.replacement.map(hash), recoveryCodeGeneration: 8n});
+      assert.deepEqual(changed.attempt, admitted.attempt);
+      assert.deepEqual(changed.challenges, admitted.challenges);
+      assert.deepEqual(changed.sessions, admitted.sessions);
+      assert.equal((await witness(f.id)).length, 0);
+    } else if (s.change === 'locked') {
+      await applyGuard(f, {mfaLock: true});
+    } else if (['expiry', 'expiry-deleted', 'before-expiry'].includes(s.change)) {
+      const cutoff = new Date(expiry.getTime() - (s.change === 'before-expiry' ? 1 : 0));
+      // Only the final auth guard receives the requested time, not TOTP, auth
+      // admission or the global process clock.
+      await controlFile(f, id, '.clock.json', {now: cutoff.toISOString()});
+      if (s.change === 'expiry-deleted') await deleteExpiredFixture(f, expiry);
+    }
+
+    const baseline = await snapshot(f.id);
+    const traceBefore = await witness(f.id);
+    await release(f.control, s.fault ? id + '-retry' : id);
+    checkResponse(await pending, s.expected);
+    const final = await snapshot(f.id);
+    const trace = await witness(f.id);
+    assert.deepEqual(trace.slice(0, traceBefore.length), traceBefore);
+    const delta = trace.slice(traceBefore.length);
+    if (s.expected === 200) {
+      checkState(final, {codes: [hash(original[1])], count: 0, used: f.challenges[0]});
+      checkRetryWrites(delta, 200, {initialCount: baseline.attempt.failCount,
+        challengeId: f.challenges[0], sessionId: final.sessions[0].id});
+    } else {
+      checkRetryWrites(delta, s.expected, {initialCount: baseline.attempt.failCount});
+      assert.deepEqual(final.user, baseline.user);
+      assert.deepEqual(final.challenges, baseline.challenges);
+      assert.deepEqual(final.sessions, baseline.sessions);
+      if (s.expected === 400) assert.deepEqual(final.attempt, {...baseline.attempt,
+        failCount: baseline.attempt.failCount + 1, updatedAt: final.attempt.updatedAt});
+      else assert.deepEqual(final.attempt, baseline.attempt);
+    }
+    if (s.change === 'before-expiry') {
+      // Auth commit precedes the simulated deletion, even for used rows.
+      await deleteExpiredFixture(f, expiry);
+      assert.deepEqual(await snapshot(f.id), {...final,
+        challenges: final.challenges.filter(c => c.id !== f.challenges[0])});
+      assert.deepEqual(await witness(f.id), trace);
+    }
+  }
+  assert.deepEqual(await snapshot(f.other), f.otherBefore);
+  assert.equal((await witness(f.other)).length, 0);
+  console.log(JSON.stringify({scenario: s.name, ids: s.ids, iteration, pass: true,
+    status: s.expected, witness: true}));
+}
+
 try {
   stage = 'target build';
   await stat(resolve(root, '.next/BUILD_ID'));
@@ -910,6 +1053,7 @@ try {
       else if (s.kind === 'generation') await runGeneration(s, iteration, endpoints);
       else if (s.kind === 'limit') await runGenerationLimit(s, iteration, endpoints);
       else if (s.kind === 'lifecycle') await runGenerationLifecycle(s, iteration, endpoints);
+      else if (s.kind === 'retry') await runRetryScenario(s, iteration, endpoints);
       else await runScenario(s, iteration, endpoints);
     }
   }
