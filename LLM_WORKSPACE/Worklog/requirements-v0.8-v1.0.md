@@ -1390,3 +1390,11 @@ URLは格納しない。
 - `apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs` に独立2process・受付後個別解放・隔離DB・観測あり/なし・反復機能と11シナリオを追加。HTTP/DB中間・最終状態と別User不変、世代不変、確定書込み順を検査する。詳細仕様3.5に親ID対応、013-O01/O02/O04/O05、002-O03、route接続契約、実行手順、適用範囲を追記。fixtureのdb pushは移行検証に含めない。
 - 実測（Linux、Node v24.24.0）：独立単体5/5 PASS、lines/branches/functions各100%（Node標準coverage、statement個別指標なし）。runner構文検査・11シナリオ一覧表示PASS。実行は .next/BUILD_ID 不在で事前条件未成立。実HTTP・Prismaによる観測導入・新schema・本番route動作は未確認。旧実装に対する結合REDも未確認。親ID全体の合格にはならない。
 - 次工程：残存する最終ガード、ロック境界、期限、発行世代変更等の競合テストおよび移行テストコードを整備する。017再発行重複、021cのTOTPのみ等の未整備副ケースも対象。本番schema/migration・認証route・実DB・GCは変更なし。HLDocS validator未実施。GC-R01継続中。
+
+
+### 21.29 最終ガード・ロック競合テストコード先行整備（2026-12-21）
+
+- develop `c8bbd116c07c958f9c22ad4a2770cc8e270a2b76` の最新詳細テスト仕様、login/totp API仕様、現行schema、runner、観測DDL、独立バリアを確認。ローカルrunner/DDL/バリアがGit blob SHAと一致することを確認してから編集。
+- snapshot runnerにguard 25件（022-A〜Nの受付後14件、うち受付前も可能な11件）とlock 4件（018a/b/c、004の一部）を追加し、既存11件と合わせ40件。最終ガードはR/Xの両候補、外部変更確定後とのDB/witness比較、別User不変を検査。018は6件受付後に個別解放し、成功reset・5失敗・15分ロック・ロック中追加拒否を各確定段階で検査。004は逐次5失敗と過去Lを設定した合成rollover。観測なし013は従来どおり限定。
+- 詳細仕様3.6と競合計画に範囲・実行コマンド・未検証部分を追記。実測：構文検査PASS、40シナリオ一覧重複なし。既存Node自己テスト9/9 PASS、対象helper2ファイルのlines/branches/functions各100%（テストファイル自身はcoverage対象外、statement個別指標なし）。Python観測自己テスト5/5 PASS。実HTTP runner起動は .next/BUILD_ID 不在で事前条件未成立、追加29シナリオの実行結果なし。新規単体helperは作成していない。
+- 次工程：022-O等の固定時刻/単体ガード・026の実GC/期限/再試行、019/020等の発行世代変更競合、残存副ケース・移行テストを順次整備。今回のA/Bは実GC証明ではなく、004のpassword login・厳密境界および022のTOTP/後段未呼出も未検証。本番schema/migration/route、実DB、GCは変更なし。HLDocS validator未実施。GC-R01継続中。

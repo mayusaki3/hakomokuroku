@@ -23,6 +23,23 @@ import { checkUnlockedTrace } from './mfa-race-unlocked-oracle.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(join(root, 'package.json'));
+// Guard cases deliberately use fixed past/future offsets, not equality claims.
+const guardCases = [
+  ['a', 404, { challenge: 'delete' }],
+  ['b', 404, { challenge: 'expired' }],
+  ['c', 401, { user: 'delete' }],
+  ['d', 401, { user: 'inactive' }],
+  ['e', 401, { user: 'disabled' }],
+  ['f', 401, { user: 'no-secret' }],
+  ['g', 404, { user: 'changed-secret' }],
+  ['h', 401, { oldLock: true }],
+  ['i', 429, { mfaLock: true }],
+  ['j', 404, { challenge: 'expired', user: 'inactive', oldLock: true, mfaLock: true }],
+  ['k', 401, { user: 'disabled', oldLock: true, mfaLock: true }],
+  ['l', 404, { user: 'changed-secret', oldLock: true, mfaLock: true }],
+  ['m', 401, { oldLock: true, mfaLock: true }],
+  ['n', 429, { consumed: true, mfaLock: true }],
+];
 const scenarios = [
   { name: 'valid-simultaneous', ids: '001/007/009/014', order: 'simultaneous' },
   { name: 'valid-a-first', ids: '002/007/014', order: 'a-first', initialCount: 2 },
@@ -35,6 +52,18 @@ const scenarios = [
   { name: 'same-challenge-valid', ids: '021a', order: 'simultaneous', sameChallenge: true },
   { name: 'same-challenge-mixed', ids: '021b', order: 'a-first', mixed: true, sameChallenge: true },
   { name: 'used-unconsumed', ids: '021c', order: 'late', sameChallenge: true, useRemainingCode: true },
+  ...guardCases.flatMap(([letter, status, change]) => {
+    const ids = '022' + letter + (letter === 'a' || letter === 'b' ? '/026(partial)' : '');
+    const post = { name: 'guard-' + letter + '-post', ids, kind: 'guard', status, change };
+    // Secret change and post-admission consumption are inherently post-read tests.
+    return ['g', 'l', 'n'].includes(letter) ? [post] : [
+      post, { ...post, name: 'guard-' + letter + '-pre', pre: true },
+    ];
+  }),
+  { name: 'lock-sequential-rollover', ids: '004(partial)', kind: 'lock', order: 'XXXXX', sequential: true },
+  { name: 'lock-failure-first', ids: '018a', kind: 'lock', order: 'XXXXXR' },
+  { name: 'lock-reset-middle', ids: '018b', kind: 'lock', order: 'XXXRXX' },
+  { name: 'lock-success-first', ids: '018c', kind: 'lock', order: 'RXXXXX' },
 ];
 const args = process.argv.slice(2);
 const repeatArg = args.find(arg => arg.startsWith('--repeat='));
@@ -135,7 +164,9 @@ function checkResponse(result, status) {
       'Success cookies missing');
   } else {
     assert.ok(result.body?.ok === false &&
-      result.body?.error === (status === 404 ? 'not_found' : 'auth_failed'), 'Failure body mismatch');
+      result.body?.error === ({
+        400: 'auth_failed', 401: 'unauthorized', 404: 'not_found', 429: 'too_many_attempts',
+      })[status], 'Failure body mismatch');
     assert.equal(result.cookie, null, 'Failure must not set cookie');
   }
 }
@@ -143,8 +174,8 @@ function checkResponse(result, status) {
 /** Read persisted state using the runner's separate Prisma connection. */
 async function snapshot(id) {
   const [user, attempt, challenges, sessions] = await db.$transaction([
-    db.user.findUniqueOrThrow({ where: { id } }),
-    db.mfaLoginAttempt.findUniqueOrThrow({ where: { userId: id } }),
+    db.user.findUnique({ where: { id } }),
+    db.mfaLoginAttempt.findUnique({ where: { userId: id } }),
     db.loginChallenge.findMany({ where: { userId: id }, orderBy: { id: 'asc' } }),
     db.authSession.findMany({ where: { userId: id }, orderBy: { id: 'asc' } }),
   ]);
@@ -293,6 +324,212 @@ async function runScenario(s, iteration, endpoints) {
     witness: !withoutWitness, statuses: results.map(r => r.status), count, order }));
 }
 
+/** Build independent fixtures for guard/lock HTTP tests (no real accounts). */
+async function boundaryFixture(s, iteration, size) {
+  const group = s.name + '-' + iteration;
+  const control = join(barriers, group);
+  await mkdir(control);
+  const id = 'fixture-' + group;
+  const other = id + '-control';
+  const recovery = 'R-' + randomBytes(16).toString('hex');
+  const invalid = 'X-' + randomBytes(16).toString('hex');
+  const hashes = [hash(recovery), hash('R2-' + randomBytes(16).toString('hex'))];
+  const challenges = Array.from({ length: size }, (_, i) => id + '-c' + i);
+  for (const userId of [id, other]) {
+    await db.user.create({ data: {
+      id: userId, userId, passwordHash: 'isolated', totpEnabled: true,
+      totpSecretEnc: 'synthetic-unused', recoveryCodes: hashes, recoveryCodeGeneration: 7n,
+      lastLoginAt: initialLogin, totpFailCount: 2,
+    }});
+    await db.mfaLoginAttempt.create({ data: { userId, failCount: userId === id ? 0 : 3 } });
+    await db.$executeRawUnsafe('DELETE FROM "_MfaRaceWitness" WHERE userId = ?', userId);
+  }
+  for (const challengeId of challenges)
+    await db.loginChallenge.create({ data: { id: challengeId, userId: id,
+      expiresAt: new Date(Date.now() + 300000) } });
+  return { group, control, id, other, recovery, invalid, hashes, challenges,
+    before: await snapshot(id), otherBefore: await snapshot(other) };
+}
+
+/** Apply only the selected synthetic external state transition, atomically. */
+async function applyGuard(f, change) {
+  await db.$transaction(async tx => {
+    if (change.challenge === 'delete')
+      await tx.loginChallenge.deleteMany({ where: { userId: f.id } });
+    if (change.challenge === 'expired')
+      await tx.loginChallenge.updateMany({ where: { userId: f.id },
+        data: { expiresAt: new Date(Date.now() - 60000) } });
+    const userChanges = {
+      inactive: { isActive: false }, disabled: { totpEnabled: false },
+      'no-secret': { totpSecretEnc: null }, 'changed-secret': { totpSecretEnc: 'synthetic-changed' },
+    };
+    if (change.user === 'delete') await tx.user.delete({ where: { id: f.id } });
+    else {
+      const data = { ...userChanges[change.user] };
+      if (change.oldLock) data.lockUntil = new Date(Date.now() + 600000);
+      if (change.consumed) {
+        data.recoveryCodes = [f.hashes[1]];
+        await tx.loginChallenge.updateMany({ where: { userId: f.id }, data: { used: true } });
+      }
+      if (Object.keys(data).length) await tx.user.update({ where: { id: f.id }, data });
+    }
+    if (change.mfaLock) await tx.mfaLoginAttempt.update({ where: { userId: f.id },
+      data: { failCount: 5, lockedUntil: new Date(Date.now() + 600000) } });
+  });
+}
+
+/** Compare the external transition baseline, not the pre-transition state. */
+async function runGuard(s, iteration, endpoints) {
+  const f = await boundaryFixture(s, iteration, 2);
+  const ids = ['req-a', 'req-b'];
+  const codes = [f.recovery, f.invalid];
+  const start = i => submit(endpoints[i], f.challenges[i], codes[i], f.group,
+    s.pre ? undefined : ids[i]);
+  let pending;
+  if (!s.pre) {
+    pending = ids.map((_, i) => start(i));
+    await waitReady(f.control, ids);
+    assert.deepEqual(await snapshot(f.id), f.before, 'Writes before release');
+    assert.equal((await witness(f.id)).length, 0);
+  }
+  await applyGuard(f, s.change);
+  const baseline = await snapshot(f.id);
+  // A no-FK Challenge permits the orphaned-User case. Refuse a fixture that
+  // would instead test only the higher-priority absent Challenge.
+  if (s.change.user === 'delete') {
+    assert.equal(baseline.user, null);
+    assert.equal(baseline.challenges.length, 2);
+  }
+  const trace = await witness(f.id);
+  for (let i = 0; i < 2; i++) {
+    if (!s.pre) await release(f.control, ids[i]);
+    const result = await (s.pre ? start(i) : pending[i]);
+    checkResponse(result, s.status);
+    assert.deepEqual(await snapshot(f.id), baseline, 'Guard rejection modified state');
+    assert.deepEqual(await witness(f.id), trace, 'Guard rejection produced writes');
+  }
+  assert.deepEqual(await snapshot(f.other), f.otherBefore);
+  assert.equal((await witness(f.other)).length, 0);
+  console.log(JSON.stringify({ scenario: s.name, ids: s.ids, iteration, pass: true,
+    statuses: [s.status, s.status], witness: true }));
+}
+
+/** Check the six admitted requests in explicit commit order, including every
+ * independent state read. Only the fifth committed failure may create a lock.
+ */
+async function runLock(s, iteration, endpoints) {
+  const f = await boundaryFixture(s, iteration, 7);
+  const inputs = Array.from(s.order);
+  const ids = inputs.map((_, i) => 'req-' + i);
+  const start = i => submit(endpoints[i % 2],
+    f.challenges[s.sequential ? 0 : i], inputs[i] === 'R' ? f.recovery : f.invalid,
+    f.group, s.sequential ? undefined : ids[i]);
+  const pending = s.sequential ? null : inputs.map((_, i) => start(i));
+  if (!s.sequential) await waitReady(f.control, ids);
+  assert.deepEqual(await snapshot(f.id), f.before, 'Writes before release');
+  assert.equal((await witness(f.id)).length, 0);
+  let count = 0;
+  let locked = false;
+  let success = false;
+  let previous = f.before;
+  let traceLength = 0;
+  const statuses = [];
+  for (let i = 0; i < inputs.length; i++) {
+    const startedAt = Date.now();
+    if (!s.sequential) await release(f.control, ids[i]);
+    const result = await (s.sequential ? start(i) : pending[i]);
+    const finishedAt = Date.now();
+    const current = await snapshot(f.id);
+    const trace = await witness(f.id);
+    const delta = trace.slice(traceLength);
+    traceLength = trace.length;
+    if (locked) {
+      checkResponse(result, 429);
+      assert.deepEqual(current, previous, 'Existing lock changed state');
+      assert.equal(delta.length, 0);
+    } else if (inputs[i] === 'R') {
+      checkResponse(result, 200);
+      checkState(current, { codes: [f.hashes[1]], count: 0, used: f.challenges[i] });
+      const claims = delta.filter(r => r.operation === 'challenge_claim');
+      const sessions = delta.filter(r => r.operation === 'session_insert');
+      const resets = delta.filter(r => r.operation === 'counter_update');
+      assert.deepEqual(claims.map(r => r.entityId), [f.challenges[i]]);
+      assert.deepEqual(sessions.map(r => r.entityId), [current.sessions[0].id]);
+      assert.ok(resets.length <= 1 && delta.length === 2 + resets.length);
+      if (count > 0) assert.equal(resets.length, 1);
+      for (const row of resets) {
+        assert.equal(row.oldCount, count);
+        assert.equal(row.newCount, 0);
+        assert.equal(row.oldLock, null);
+        assert.equal(row.newLock, null);
+      }
+      count = 0;
+      success = true;
+    } else {
+      const priorCount = count++;
+      locked = count === 5;
+      checkResponse(result, locked ? 429 : 400);
+      assert.deepEqual(current.user, previous.user, 'Failure modified User');
+      assert.deepEqual(current.challenges, previous.challenges, 'Failure modified Challenge');
+      assert.deepEqual(current.sessions, previous.sessions, 'Failure modified Session');
+      assert.equal(current.attempt.failCount, count);
+      assert.equal(delta.length, 1);
+      const row = delta[0];
+      assert.equal(row.operation, 'counter_update');
+      assert.equal(row.oldCount, priorCount);
+      assert.equal(row.newCount, count);
+      assert.equal(row.oldLock, null);
+      if (locked) {
+        const expiry = current.attempt.lockedUntil?.getTime();
+        assert.ok(expiry >= startedAt + 900000 && expiry <= finishedAt + 900000,
+          'Lock is not 15 minutes from the controlled commit interval');
+        assert.ok(row.newLock !== null, 'Lock missing in witness');
+      } else {
+        assert.equal(current.attempt.lockedUntil, null);
+        assert.equal(row.newLock, null);
+      }
+    }
+    previous = current;
+    statuses.push(result.status);
+  }
+  assert.equal(previous.sessions.length, success ? 1 : 0);
+  if (locked) {
+    // A newly submitted request cannot extend an existing lock.
+    for (const code of [f.recovery, f.invalid]) {
+      checkResponse(await submit(endpoints[0], f.challenges[6], code, f.group), 429);
+      assert.deepEqual(await snapshot(f.id), previous);
+      assert.equal((await witness(f.id)).length, traceLength);
+    }
+  }
+  if (s.sequential) {
+    // Simulate an already elapsed lock with a separate committed fixture write.
+    // Not proof of the exact lock-expiry equality or password-login behavior.
+    await db.mfaLoginAttempt.update({ where: { userId: f.id },
+      data: { lockedUntil: new Date(Date.now() - 60000) } });
+    const expired = await snapshot(f.id);
+    const beforeRollover = (await witness(f.id)).length;
+    checkResponse(await submit(endpoints[1], f.challenges[6], f.invalid, f.group), 400);
+    const after = await snapshot(f.id);
+    assert.deepEqual(after.user, expired.user);
+    assert.deepEqual(after.challenges, expired.challenges);
+    assert.deepEqual(after.sessions, expired.sessions);
+    assert.equal(after.attempt.failCount, 1);
+    assert.equal(after.attempt.lockedUntil, null);
+    const writes = (await witness(f.id)).slice(beforeRollover);
+    assert.ok(writes.length > 0);
+    assert.ok(writes.every(r => r.operation === 'counter_update'));
+    assert.equal(writes.at(-1).newCount, 1);
+    assert.equal(writes.at(-1).newLock, null);
+    statuses.push(400);
+    count = 1;
+    locked = false;
+  }
+  assert.deepEqual(await snapshot(f.other), f.otherBefore);
+  assert.equal((await witness(f.other)).length, 0);
+  console.log(JSON.stringify({ scenario: s.name, ids: s.ids, iteration, pass: true,
+    statuses, count, locked, witness: true }));
+}
+
 try {
   stage = 'target build';
   await stat(resolve(root, '.next/BUILD_ID'));
@@ -326,7 +563,9 @@ try {
   for (let iteration = 1; iteration <= repeat; iteration++) {
     for (const s of selected) {
       stage = s.name + '/' + iteration;
-      await runScenario(s, iteration, endpoints);
+      if (s.kind === 'guard') await runGuard(s, iteration, endpoints);
+      else if (s.kind === 'lock') await runLock(s, iteration, endpoints);
+      else await runScenario(s, iteration, endpoints);
     }
   }
 } catch (error) {

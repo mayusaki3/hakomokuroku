@@ -220,6 +220,32 @@ node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --without-witness --
 
 現段階：O01〜O05独立テストPASS、Nodeのlines/branches/functions各100%（statement個別指標なし）。runnerは構文検査と一覧表示のみ成立。実行はビルド成果物不在で事前条件未成立、HTTP/Prisma試験は未実施。親ID全体の合格を意味しない。017の再発行との競合、021cのTOTPのみ、その他ガード・期限・世代変更・migrationケースは追加整備を要する。
 
+### 3.6 最終ガード・ロック競合ランナーの追加（先行テストコード）
+
+3.5のrunnerに29シナリオを追加し、全40シナリオとする。試験対象は引き続きrunner所有の隔離DBのみであり、外部状態変更は合成fixtureへの独立transactionで行う。
+
+| シナリオ | 対応ID | 確認範囲 |
+|---|---|---|
+| guard-a〜n-post（14件） | MFA-RACE-022-A〜N | R成功候補・X失敗候補を2processで受付停止後、各ガード条件を確定し個別解放。Jは期限切れとの複合条件。NはCode除去・Challenge使用済・専用ロックの合成状態。 |
+| guard-a〜f/h〜k/m-pre（11件） | MFA-RACE-022-A〜F/H〜K/M | 受付前から同じ拒否条件が成立する要求。 |
+| lock-sequential-rollover | MFA-RACE-004（一部） | 同一有効Challengeで5連続失敗、5回目429、15分ロック確認。正解/誤入力の追加要求で延長なし。別transactionで過去のLを設定し、別Challengeの失敗がF=1に戻ることを確認。 |
+| lock-failure-first | MFA-RACE-018a | X5→R、成功なし、F=5、Lあり。 |
+| lock-reset-middle | MFA-RACE-018b | X3→R→X2、成功1件、F=2、Lなし。 |
+| lock-success-first | MFA-RACE-018c | R→X5、成功1件、F=5、Lあり。 |
+
+022では外部変更直後のUser/Challenge/Session/専用counter・witnessを比較基準とし、各拒否に追加更新がないことを確認する。User削除ケースは対応Challengeが残存したことも検証する。018は6要求のreadyを確認し、1要求ずつ解放して応答と独立DB読取り・witness差分を検査。5回目のLは解放から応答までの実時間範囲＋15分に含まれることを要求する。別Userも不変とする。
+
+A/Bの受付前後に行なし/期限切れを作るシナリオは026-C等の拒否部分も対象とするが、実GC呼出・自然な期限到達・再試行・期限一致は未対象。022-Oの厳密時刻、Jの不存在複合副ケース、TOTP成功候補、単体での後段未呼出、004のpassword login/期限一致、実GCおよび025再試行は残作業。G/Lは受付後のみ、Nは受付後変化を対象にする。合成状態の変更は実認証操作やGCそのものの動作証明ではない。
+
+```sh
+node --check apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --list
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=guard-a-post
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=lock-reset-middle
+```
+
+現段階の実測は構文検査・40件一覧（重複なし）と既存独立自己テストのみ。対象buildがないため実HTTP試験は事前条件未成立。022/018/004/026の親ID合格を意味しない。観測なしモードの既存013限定は維持。
+
 ## 4. MFA-MIG 詳細テストケース（8件）
 
 ### 4.1 既存DB fixture M
