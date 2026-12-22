@@ -218,3 +218,8 @@ The snapshot runner now lists 56 scenarios (44 prior + 12). See detailed testcas
 ### Transaction retry and expiration boundary (2026-12-22)
 
 The snapshot runner lists 77 scenarios (56 prior + 21). Section 3.9 of the detailed testcase specification records the one-shot pre-commit fault, post-rollback barrier, per-request final-guard clock and the expected transitions. These are test-only connection contracts, not implemented runtime hooks. The controller verifies the independently read state and committed witness before resuming retry, and simulates an expired-row deletion only on its own disposable DB. Actual GC job/lease/batch behavior and exact runtime retry classification remain unverified. Three new independent oracle self-tests passed with 100% Node line/branch/function coverage (no separate statement metric). Syntax/list passed; HTTP startup stopped at missing build. Production code/schema/migrations/GC remain unchanged.
+
+
+### Pre-admission ordering, real SQLite writer contention and process death (2026-12-22)
+
+The snapshot runner lists 83 scenarios (77 prior + 6). Detailed testcase specification section 3.10 describes pre-read versus post-read barriers, real SQLite busy classification, pre-COMMIT process pause and owned-process kill/restart. Python's standard-library worker holds BEGIN IMMEDIATE on the isolated DB only; it does not modify application rows. Two independent real SQLite tests passed (DELETE/WAL lock exclusion and four killed-writer trials with synthetic authentication writes). These are not route tests. HTTP syntax/list passed; HTTP execution blocked by missing build. Runtime hooks, actual Prisma retry classification, and Next.js worker ownership still require validation. No production changes.

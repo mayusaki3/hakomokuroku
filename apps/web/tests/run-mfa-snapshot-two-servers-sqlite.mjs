@@ -95,6 +95,12 @@ const scenarios = [
     { name: 'expiry-' + candidate + '-equal', ids: '026d', kind: 'retry', candidate, change: 'expiry', expected: 404 },
     { name: 'expiry-' + candidate + '-deleted', ids: '026e(partial)', kind: 'retry', candidate, change: 'expiry-deleted', expected: 404 },
   ]),
+  { name: 'admission-before-read', ids: '008', kind: 'admission-before' },
+  { name: 'sqlite-contention-valid', ids: '016', kind: 'contention', mixed: false },
+  { name: 'sqlite-contention-mixed', ids: '016', kind: 'contention', mixed: true },
+  { name: 'sqlite-crash-success', ids: '016', kind: 'crash', candidate: 'R' },
+  { name: 'sqlite-crash-failure', ids: '016', kind: 'crash', candidate: 'X' },
+  { name: 'sqlite-restart-committed', ids: '006/016', kind: 'restart-committed' },
 ];
 const args = process.argv.slice(2);
 const repeatArg = args.find(arg => arg.startsWith('--repeat='));
@@ -155,6 +161,7 @@ async function startServer(port) {
   });
   servers.push(entry);
   const endpoint = `http://127.0.0.1:${port}/api/auth/login/totp`;
+  entry.endpoint = endpoint;
   const deadline = performance.now() + 45000;
   while (!entry.closed && performance.now() < deadline) {
     try {
@@ -1015,6 +1022,180 @@ async function runRetryScenario(s, iteration, endpoints) {
     status: s.expected, witness: true}));
 }
 
+/** Keep HTTP submission distinct from the snapshot admission point. */
+async function runPreAdmission(s, iteration, endpoints) {
+  const f = await boundaryFixture(s, iteration, 2);
+  const id = 'req-b';
+  await controlFile(f, id, '.pre-admission.json', {pause: true});
+  const pending = submit(endpoints[1], f.challenges[1], f.recovery, f.group, id, true);
+  await waitReady(f.control, [id + '-pre-admission']);
+  assert.deepEqual(await snapshot(f.id), f.before);
+  assert.equal((await witness(f.id)).length, 0);
+  // S1 starts after S2's HTTP receipt marker, but before S2's admission read.
+  await checkGenerationLogin(endpoints[0], f.id, f.challenges[0],
+    {recoveryCode: f.recovery}, [f.hashes[1]], 7n);
+  const committed = await snapshot(f.id);
+  const trace = await witness(f.id);
+  await release(f.control, id + '-pre-admission');
+  await waitReady(f.control, [id]);
+  assert.deepEqual(await snapshot(f.id), committed);
+  assert.deepEqual(await witness(f.id), trace);
+  await release(f.control, id);
+  checkResponse(await pending, 400);
+  const final = await snapshot(f.id);
+  assert.deepEqual(final, {...committed, attempt: {...committed.attempt,
+    failCount: 1, updatedAt: final.attempt.updatedAt}});
+  const observed = await witness(f.id);
+  assert.deepEqual(observed.slice(0, trace.length), trace);
+  checkRetryWrites(observed.slice(trace.length), 400, {initialCount: 0});
+  assert.deepEqual(await snapshot(f.other), f.otherBefore);
+  assert.equal((await witness(f.other)).length, 0);
+  console.log(JSON.stringify({scenario: s.name, ids: s.ids, iteration, pass: true,
+    statuses: [200, 400], witness: true}));
+}
+
+/** Real independent SQLite writer: the Python standard-library worker
+ * reserves the write transaction without modifying any application row.
+ */
+async function runContention(s, iteration, endpoints) {
+  const f = await boundaryFixture(s, iteration, 2);
+  const ids = ['req-a', 'req-b'];
+  for (const id of ids) await controlFile(f, id, '.busy.json', {pauseAfterRealBusy: true});
+  const pending = ids.map((id, i) => submit(endpoints[i], f.challenges[i],
+    i === 1 && s.mixed ? f.invalid : f.recovery, f.group, id, true));
+  await waitReady(f.control, ids);
+  assert.deepEqual(await snapshot(f.id), f.before);
+  assert.equal((await witness(f.id)).length, 0);
+  const child = spawn(process.env.MFA_TEST_PYTHON || 'python', [
+    join(root, 'tests', 'mfa_sqlite_lock_worker.py'), directory, f.control,
+  ], {cwd: root, stdio: 'ignore', windowsHide: true});
+  let closed = false;
+  const finished = new Promise(done => {
+    child.once('error', () => { closed = true; done(-1); });
+    child.once('close', code => { closed = true; done(code); });
+  });
+  try {
+    await waitReady(f.control, ['sqlite-writer']);
+    assert.ok(!closed, 'SQLite writer exited before contention');
+    await Promise.all(ids.map(id => release(f.control, id)));
+    // A before-attempt marker is insufficient: require actual runtime
+    // recoverable SQLite contention from both requests, after rollback.
+    await waitReady(f.control, ids.map(id => id + '-busy'), 15000);
+    assert.ok(!closed, 'Writer was not held through the contention');
+    for (const id of ids) {
+      const evidence = JSON.parse(await readFile(join(f.control, id + '.busy-observed.json'), 'utf8'));
+      assert.deepEqual(evidence, {attempt: 1, source: 'sqlite', retryable: true});
+    }
+    await release(f.control, 'sqlite-writer');
+    assert.equal(await finished, 0, 'SQLite writer failed to release');
+    // Both HTTP requests remain paused; read after releasing the writer to
+    // avoid depending on the ORM's transaction begin mode.
+    assert.deepEqual(await snapshot(f.id), f.before);
+    assert.equal((await witness(f.id)).length, 0);
+    await Promise.all(ids.map(id => release(f.control, id + '-busy')));
+    const results = await Promise.all(pending);
+    const winners = results.map((r, i) => r.status === 200 ? i : -1).filter(i => i !== -1);
+    assert.equal(winners.length, 1);
+    const winner = winners[0];
+    if (s.mixed) assert.equal(winner, 0);
+    checkResponse(results[winner], 200);
+    checkResponse(results[1 - winner], s.mixed ? 400 : 404);
+    const final = await snapshot(f.id);
+    if (s.mixed) assert.ok([0, 1].includes(final.attempt.failCount));
+    else assert.equal(final.attempt.failCount, 0);
+    checkState(final, {codes: [f.hashes[1]], count: final.attempt.failCount, used: f.challenges[winner]});
+    checkUnlockedTrace(await witness(f.id), {initialCount: 0,
+      failures: s.mixed ? 1 : 0, finalCount: final.attempt.failCount,
+      challengeId: f.challenges[winner], sessionId: final.sessions[0].id});
+    assert.deepEqual(await snapshot(f.other), f.otherBefore);
+    assert.equal((await witness(f.other)).length, 0);
+    console.log(JSON.stringify({scenario: s.name, ids: s.ids, iteration, pass: true,
+      statuses: results.map(r => r.status), witness: true}));
+  } finally {
+    if (!closed) child.kill('SIGKILL');
+    await Promise.race([finished, delay(3000)]);
+    assert.ok(closed, 'SQLite writer did not exit');
+  }
+}
+
+/** Stop only a server launched by this runner; never kill an arbitrary PID.
+ * For an uncommitted route, the marker must identify that exact process.
+ */
+async function killOwnedServer(endpoints, index, observedPid) {
+  const entry = servers.find(item => !item.closed && item.endpoint === endpoints[index]);
+  assert.ok(entry, 'Owned server not found');
+  if (observedPid !== undefined) assert.equal(observedPid, entry.child.pid,
+    'Route worker is not the owned server process');
+  assert.ok(entry.child.kill('SIGKILL'), 'Failed to terminate owned server');
+  await Promise.race([entry.finished, delay(5000)]);
+  assert.ok(entry.closed, 'Terminated server did not exit');
+}
+
+/** Force process termination after real writes, before COMMIT, then recover. */
+async function runCrash(s, iteration, endpoints) {
+  const f = await boundaryFixture(s, iteration, 2);
+  const id = 'req-crash';
+  await controlFile(f, id, '.pause-before-commit.json', {attempt: 1});
+  const input = s.candidate === 'R' ? f.recovery : f.invalid;
+  const pending = submit(endpoints[0], f.challenges[0], input, f.group, id, true);
+  await waitReady(f.control, [id]);
+  await release(f.control, id);
+  await waitReady(f.control, [id + '-uncommitted']);
+  const marker = JSON.parse(await readFile(join(f.control, id + '.uncommitted.json'), 'utf8'));
+  assert.deepEqual(marker, {pid: marker.pid, attempt: 1, phase: 'before-commit',
+    candidate: s.candidate === 'R' ? 'success' : 'failure'});
+  assert.ok(Number.isSafeInteger(marker.pid) && marker.pid > 0);
+  await killOwnedServer(endpoints, 0, marker.pid);
+  const interrupted = await pending;
+  assert.notEqual(interrupted.status, 200, 'Uncommitted request returned success');
+  assert.deepEqual(await snapshot(f.id), f.before);
+  assert.equal((await witness(f.id)).length, 0);
+  endpoints[0] = await startServer(await freePort());
+  const result = await submit(endpoints[0], f.challenges[1], input, f.group);
+  const expected = s.candidate === 'R' ? 200 : 400;
+  checkResponse(result, expected);
+  const final = await snapshot(f.id);
+  if (expected === 200) {
+    checkState(final, {codes: [f.hashes[1]], count: 0, used: f.challenges[1]});
+    checkRetryWrites(await witness(f.id), 200, {initialCount: 0,
+      challengeId: f.challenges[1], sessionId: final.sessions[0].id});
+  } else {
+    assert.deepEqual(final, {...f.before, attempt: {...f.before.attempt,
+      failCount: 1, updatedAt: final.attempt.updatedAt}});
+    checkRetryWrites(await witness(f.id), 400, {initialCount: 0});
+  }
+  assert.deepEqual(await snapshot(f.other), f.otherBefore);
+  assert.equal((await witness(f.other)).length, 0);
+  console.log(JSON.stringify({scenario: s.name, ids: s.ids, iteration, pass: true,
+    recovered: true, status: expected, witness: true}));
+}
+
+/** Verify a committed consumption persists past full server restart. */
+async function runRestartCommitted(s, iteration, endpoints) {
+  const f = await boundaryFixture(s, iteration, 2);
+  await checkGenerationLogin(endpoints[0], f.id, f.challenges[0],
+    {recoveryCode: f.recovery}, [f.hashes[1]], 7n);
+  const committed = await snapshot(f.id);
+  const trace = await witness(f.id);
+  checkRetryWrites(trace, 200, {initialCount: 0, challengeId: f.challenges[0],
+    sessionId: committed.sessions[0].id});
+  for (let i = 0; i < 2; i++) await killOwnedServer(endpoints, i);
+  assert.deepEqual(await snapshot(f.id), committed);
+  assert.deepEqual(await witness(f.id), trace);
+  for (let i = 0; i < 2; i++) endpoints[i] = await startServer(await freePort());
+  checkResponse(await submit(endpoints[1], f.challenges[1], f.recovery, f.group), 400);
+  const final = await snapshot(f.id);
+  assert.deepEqual(final, {...committed, attempt: {...committed.attempt,
+    failCount: 1, updatedAt: final.attempt.updatedAt}});
+  const observed = await witness(f.id);
+  assert.deepEqual(observed.slice(0, trace.length), trace);
+  checkRetryWrites(observed.slice(trace.length), 400, {initialCount: 0});
+  assert.deepEqual(await snapshot(f.other), f.otherBefore);
+  assert.equal((await witness(f.other)).length, 0);
+  console.log(JSON.stringify({scenario: s.name, ids: s.ids, iteration, pass: true,
+    statuses: [200, 400], witness: true}));
+}
+
 try {
   stage = 'target build';
   await stat(resolve(root, '.next/BUILD_ID'));
@@ -1043,6 +1224,7 @@ try {
       for (const statement of statements) await tx.$executeRawUnsafe(statement);
     });
   }
+  await writeFile(join(directory, '.mfa-test-db'), 'isolated-mfa-test-v1', {flag: 'wx', mode: 0o600});
   stage = 'server startup';
   const endpoints = [await startServer(await freePort()), await startServer(await freePort())];
   for (let iteration = 1; iteration <= repeat; iteration++) {
@@ -1054,6 +1236,10 @@ try {
       else if (s.kind === 'limit') await runGenerationLimit(s, iteration, endpoints);
       else if (s.kind === 'lifecycle') await runGenerationLifecycle(s, iteration, endpoints);
       else if (s.kind === 'retry') await runRetryScenario(s, iteration, endpoints);
+      else if (s.kind === 'admission-before') await runPreAdmission(s, iteration, endpoints);
+      else if (s.kind === 'contention') await runContention(s, iteration, endpoints);
+      else if (s.kind === 'crash') await runCrash(s, iteration, endpoints);
+      else if (s.kind === 'restart-committed') await runRestartCommitted(s, iteration, endpoints);
       else await runScenario(s, iteration, endpoints);
     }
   }

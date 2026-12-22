@@ -1425,3 +1425,12 @@ URLは格納しない。
 - runnerに21シナリオ追加（計77）。025の成功/失敗候補rollback・fatal・状態変化（R消費/正規再発行/合成ロック/期限）と026-D/E/F/Gの固定時刻・行有無・先行認証確定を試験する構成。初回write後COMMIT前の一時/回復不能例外、rollback後の独立release、最終期限判定のみの時刻fixtureを詳細仕様3.9に記録。route側未実装。期限削除は隔離DB上の合成操作であり実GC動作証明ではない。
 - 実測：新規oracle3/3 PASS、既存含むNode19/19 PASS、対象helper5ファイルのlines/branches/functions各100%（テストファイル除外・statement個別指標なし）、Python観測自己テスト5/5 PASS。runner構文・77件一覧（重複なし）PASS、実HTTP起動は .next/BUILD_ID 不在で事前条件未成立。実rollback/再試行/時刻境界/実GC/安全gate未実測。親ID合格ではない。
 - 次工程：残存競合副ケース（008受付前、016実DB競合・終了、022厳密境界、027/028安全gate等）、MFA-MIGテストコード整備および実GC接続の検証計画を進める。本番schema/migration/route・実DB・GC変更なし。HLDocS validator未実施。GC-R01継続中。
+
+
+### 21.33 受付前制御・実SQLite競合・process終了テストコード先行整備（2026-12-22）
+
+- develop `f016a15420d7893fe1e1e8caf2bca0f2ccd1c2b1` の最新詳細テスト仕様、runner、バリア、witness、現行route/schemaを確認。ローカルrunner/DDLのGit blob SHA一致を確認。
+- `check_mfa_sqlite_contention_selftest.py` を先行作成し独立worker未存在の失敗確認後、`mfa_sqlite_lock_worker.py` を追加。Python標準sqlite3の実BEGIN IMMEDIATEとSQLITE_BUSYをDELETE/WALで確認し、別試行で合成認証書込み中のprocess killによるwitness/認証状態rollbackと復旧後write可能を確認。既存migration SQLを隔離DBへ適用するがPrisma ledger/migration検証ではない。
+- runnerへ008受付前制御1件、016実競合2件・未COMMIT process終了2件、006/016確定後再起動1件を追加（計83件）。実SQLite競合後のみのmarker、受付前/受付後の別release、write後COMMIT前の診断停止・所有PID一致による終了、同一DB再起動を詳細仕様3.10へ記録。route側hookは未実装。既存合成故障注入と区別する。独立writerはrunner所有DBへのBEGIN IMMEDIATEのみ、Python実行ファイル指定可、有限待機。
+- 実測：SQLite独立競合/kill 2/2 PASS（6副試行）、既存Python観測5/5 PASS、Node19/19 PASS（対象helper5ファイルline/branch/function各100%、テストファイル除外・statement個別指標なし）。runner構文・83件一覧重複なし。実HTTP起動は .next/BUILD_ID 不在で事前条件未成立。実際のPrismaエラー分類・Next.js process配置・HTTP受付/競合/再起動は未測定。親ID合格ではない。
+- 次工程：022厳密なロック/期限等の境界・TOTP経路、027/028安全gate・回帰試験、MFA-MIG-001〜008移行テスト。実GC未実装、本番schema/migration/route・実DB・GC変更なし。HLDocS validator未実施。GC-R01継続中。

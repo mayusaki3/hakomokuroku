@@ -350,6 +350,44 @@ node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=expiry-TO
 
 oracle自己テスト3/3 PASS（line/branch/function各100%、statement個別指標なし）。runner構文・77件一覧PASS、対象build不在で実HTTPは事前条件未成立。実際のrollback/再試行/期限判定・route gate・実GCは未実測であり、025/026の親ID合格とはしない。
 
+### 3.10 受付前制御・実SQLite競合・process終了（先行テストコード）
+
+snapshot runnerに6シナリオ追加（全83件）。別processのSQLite書込み予約とprocess終了は、3.9の合成例外注入と区別する。
+
+| scenario | 親ID | 順序・期待 |
+|---|---|---|
+| admission-before-read | 008 | S2のHTTP受付前read停止→S1のR成功確定→S2のreadと受付後停止→S2解放。200/400、F=1、失敗1件。 |
+| sqlite-contention-valid | 016 | 2要求R/Rを受付後停止、独立writerがBEGIN IMMEDIATE、両要求解放・実SQLite競合観測、writer解除・再試行解放。200/404、F=0。 |
+| sqlite-contention-mixed | 016 | 同上R/X。200/400、失敗確定1件（成功resetとの順序によりF=0/1）。 |
+| sqlite-crash-success | 016 | Rのwrite後COMMIT前に対象serverを強制終了、全状態/witness不変、再起動後の別Challenge/Rが200。 |
+| sqlite-crash-failure | 016 | Xのwrite後COMMIT前に対象serverを強制終了、全状態/witness不変、再起動後の別Challenge/Xが400・F=1。 |
+| sqlite-restart-committed | 006/016 | R成功確定後に2server終了→同一DB・再起動→別Challenge/Rが400、確定消費・Session保持。 |
+
+#### テスト接続契約（route側未実装）
+
+3.7・3.9と同様、明示test-mode・loopback・secret・独立ID・runner所有隔離DB・通常運用無効を必須とする。既存 `x-mfa-race-test-control: 1` と専用group内fixtureを使用する。
+
+- `<request-id>.pre-admission.json` = `{"pause":true}`。HTTP受信後、整合読み取り開始前に `<request-id>-pre-admission.ready` を作成し個別releaseを待つ。通常の受付後バリア（`<request-id>.ready`）とは別。HTTP送信/受信時刻による認証分類は禁止。
+- `<request-id>.busy.json` = `{"pauseAfterRealBusy":true}`。実際のSQLite/Prisma一時競合を本番の再試行エラー分類で認識し、初回transaction終了後に `<request-id>.busy-observed.json` = `{"attempt":1,"source":"sqlite","retryable":true}` と `<request-id>-busy.ready` を生成。合成例外ではこのmarkerを生成しない。両要求が停止後に独立writerを解除し、受付時情報を維持して再試行を個別解放する。実エラー分類・Prisma待機時間は実測して調整する。
+- `<request-id>.pause-before-commit.json` = `{"attempt":1}`。最終transaction内の実write後COMMIT前に `<request-id>.uncommitted.json` = `{"pid":123,"attempt":1,"phase":"before-commit","candidate":"success"}`（pidは実process、candidateはsuccess/failure）および `<request-id>-uncommitted.ready` を作成して有限待機。これは異常終了試験に限る。本番ではtransaction内の待機禁止。runnerが起動したserverのPIDとの一致を必須にし、任意PIDの終了はしない。Next.jsが別processでrouteを動かす環境では不一致をNGとし、管理された起動・終了方式を別途検証する。
+
+独立writerは `mfa_sqlite_lock_worker.py` をPython標準sqlite3で起動する。runner専用rootのmarker・固定DB名・group経路を確認し、既存DBにBEGIN IMMEDIATEのみを行って書込み予約を取得する。release後ROLLBACK、最大25秒待機。本番データ・他groupの行を更新しない。HTTP試験では `MFA_TEST_PYTHON` にPython実行ファイルを指定可能（既定python）。両routeの実競合受信を確認してから解除、再試行前に独立snapshot/witnessを確認する。異常時は所有processを停止する。
+
+| 独立副ID | 実測内容 |
+|---|---|
+| MFA-RACE-016-L01 | DELETE/WALそれぞれで独立workerの書込み予約中、別接続BEGIN IMMEDIATEが実SQLITE_BUSY、解除後に書込み予約可能。 |
+| MFA-RACE-016-L02 | DELETE/WAL×R/X合成書込みの4副試行。実transaction write後に子processをkillし、認証行・witness rollbackと新規書込み可能を確認。 |
+
+```sh
+python apps/web/tests/check_mfa_sqlite_contention_selftest.py
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=admission-before-read
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=sqlite-contention-valid
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=sqlite-crash-success
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=sqlite-restart-committed
+```
+
+独立SQLite試験2/2 PASS（6副試行、実SQLite、合成認証書込み）。runner構文・83件一覧PASS、対象build不在で実HTTPは事前条件未成立。実際のNext.js/Prisma競合分類・route受付点・process配置・再起動HTTPは未検証であり、006/008/016の親ID合格ではない。
+
 ## 4. MFA-MIG 詳細テストケース（8件）
 
 ### 4.1 既存DB fixture M
