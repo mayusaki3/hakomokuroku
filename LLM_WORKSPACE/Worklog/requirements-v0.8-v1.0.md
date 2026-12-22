@@ -1434,3 +1434,12 @@ URLは格納しない。
 - runnerへ008受付前制御1件、016実競合2件・未COMMIT process終了2件、006/016確定後再起動1件を追加（計83件）。実SQLite競合後のみのmarker、受付前/受付後の別release、write後COMMIT前の診断停止・所有PID一致による終了、同一DB再起動を詳細仕様3.10へ記録。route側hookは未実装。既存合成故障注入と区別する。独立writerはrunner所有DBへのBEGIN IMMEDIATEのみ、Python実行ファイル指定可、有限待機。
 - 実測：SQLite独立競合/kill 2/2 PASS（6副試行）、既存Python観測5/5 PASS、Node19/19 PASS（対象helper5ファイルline/branch/function各100%、テストファイル除外・statement個別指標なし）。runner構文・83件一覧重複なし。実HTTP起動は .next/BUILD_ID 不在で事前条件未成立。実際のPrismaエラー分類・Next.js process配置・HTTP受付/競合/再起動は未測定。親ID合格ではない。
 - 次工程：022厳密なロック/期限等の境界・TOTP経路、027/028安全gate・回帰試験、MFA-MIG-001〜008移行テスト。実GC未実装、本番schema/migration/route・実DB・GC変更なし。HLDocS validator未実施。GC-R01継続中。
+
+
+### 21.34 TOTP最終ガード・厳密なロック境界テストコード先行整備（2026-12-23）
+
+- develop `f38e783e9288d3c24096f08ab81a8340db8dae16` の最新詳細テスト仕様、login/totp API仕様、runner、既存判定helperを確認。ローカルrunnerのGit blob SHA一致を確認して編集。
+- runnerにTOTP guard25件、022-J不存在複合4件、旧/専用ロックの1ms前/一致/1ms後×R/TOTP/X 18件、TOTP優先/fallback/used 3件（計50、累計133件）追加。TOTP合成秘密鍵の現行暗号形式を使用し、秘密鍵変更は有効な別暗号値を用いる。専用期限切れcounterの確定reset/加算を検証。既存login/totp bodyは厳密key/value比較へ強化、Cookie条件維持。
+- 詳細仕様3.11と競合計画を更新。3.9の固定時刻接続契約を最終User/専用ロック判定および専用期限切れ処理にも適用する（route側未実装、通常運用無効・他時刻に影響なしを要検証）。本番認証判定仕様は変更しない。
+- 実測：runner構文・133件一覧重複なし。Node既存19/19 PASS（対象helper5ファイルline/branch/function各100%、テストファイル除外・statement個別指標なし）、Python観測5/5・実SQLite競合/kill2/2 PASS。新規単体helperなし。実HTTP起動は .next/BUILD_ID 不在で事前条件未成立。新規50件の実HTTP・TOTP/ロック時刻・route単体は未実測。親ID合格ではない。
+- 次工程：027/028テスト専用機構の安全gate・通常起動無効、入力異常・Cookie/応答・端末関連付け回帰と残存副ケース、MFA-MIG-001〜008移行テスト。実GC未実装、本番schema/migration/route・実DB・GC変更なし。HLDocS validator未実施。GC-R01継続中。

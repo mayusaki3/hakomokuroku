@@ -44,6 +44,28 @@ const guardCases = [
   ['n', 429, { consumed: true, mfaLock: true }],
 ];
 const scenarios = [
+  ...guardCases.flatMap(([letter, status, change]) => {
+    const post = {name: 'guard-totp-' + letter + '-post', ids: '022' + letter,
+      kind: 'guard', status, change, totp: true};
+    return ['g', 'l', 'n'].includes(letter) ? [post] : [
+      post, {...post, name: 'guard-totp-' + letter + '-pre', pre: true},
+    ];
+  }),
+  ...[false, true].flatMap(totp => [false, true].map(pre => ({
+    name: 'guard-j-absent-' + (totp ? 'totp-' : '') + (pre ? 'pre' : 'post'),
+    ids: '022j', kind: 'guard', status: 404, totp, pre,
+    change: {challenge: 'delete', user: 'inactive', oldLock: true, mfaLock: true},
+  }))),
+  ...['old', 'dedicated'].flatMap(lock => [-1, 0, 1].flatMap(offset =>
+    ['R', 'TOTP', 'X'].map(candidate => ({
+      name: 'lock-boundary-' + lock + '-' + (offset < 0 ? 'before' : offset === 0 ? 'equal' : 'after') + '-' + candidate,
+      ids: lock === 'dedicated' ? '022o/004(partial)' : '022o', kind: 'lock-boundary', lock, offset, candidate,
+      status: offset < 0 ? (lock === 'old' ? 401 : 429) : candidate === 'X' ? 400 : 200,
+    })))),
+  {name: 'totp-priority-valid', ids: '028', kind: 'totp-regression', mode: 'priority'},
+  {name: 'totp-priority-fallback', ids: '028', kind: 'totp-regression', mode: 'fallback'},
+  {name: 'totp-used-challenge', ids: '021c/028', kind: 'totp-regression', mode: 'used'},
+
   { name: 'valid-simultaneous', ids: '001/007/009/014', order: 'simultaneous' },
   { name: 'valid-a-first', ids: '002/007/014', order: 'a-first', initialCount: 2 },
   { name: 'valid-b-first', ids: '007/014', order: 'b-first' },
@@ -198,14 +220,13 @@ function submit(endpoint, challengeId, code, group, requestId, testControl = fal
 function checkResponse(result, status) {
   assert.equal(result.status, status, 'Unexpected HTTP status');
   if (status === 200) {
-    assert.ok(result.body?.ok === true, 'Success body mismatch');
+    assert.deepEqual(result.body, {ok: true}, 'Success body mismatch');
     assert.ok(result.cookie?.includes('hk_session=') && result.cookie?.includes('hk_device='),
       'Success cookies missing');
   } else {
-    assert.ok(result.body?.ok === false &&
-      result.body?.error === ({
-        400: 'auth_failed', 401: 'unauthorized', 404: 'not_found', 429: 'too_many_attempts', 500: 'internal_error',
-      })[status], 'Failure body mismatch');
+    assert.deepEqual(result.body, {ok: false, error: ({
+      400: 'auth_failed', 401: 'unauthorized', 404: 'not_found', 429: 'too_many_attempts', 500: 'internal_error',
+    })[status]}, 'Failure body mismatch');
     assert.equal(result.cookie, null, 'Failure must not set cookie');
   }
 }
@@ -400,7 +421,7 @@ async function applyGuard(f, change) {
         data: { expiresAt: new Date(Date.now() - 60000) } });
     const userChanges = {
       inactive: { isActive: false }, disabled: { totpEnabled: false },
-      'no-secret': { totpSecretEnc: null }, 'changed-secret': { totpSecretEnc: 'synthetic-changed' },
+      'no-secret': { totpSecretEnc: null }, 'changed-secret': { totpSecretEnc: change.secretEnc ?? 'synthetic-changed' },
     };
     if (change.user === 'delete') await tx.user.delete({ where: { id: f.id } });
     else {
@@ -419,9 +440,21 @@ async function applyGuard(f, change) {
 
 /** Compare the external transition baseline, not the pre-transition state. */
 async function runGuard(s, iteration, endpoints) {
-  const f = await boundaryFixture(s, iteration, 2);
-  const ids = ['req-a', 'req-b'];
-  const codes = [f.recovery, f.invalid];
+  const f = await boundaryFixture(s, iteration, s.totp ? 1 : 2);
+  const ids = s.totp ? ['req-a'] : ['req-a', 'req-b'];
+  const change = {...s.change};
+  let codes = [f.recovery, f.invalid];
+  if (s.totp) {
+    const { authenticator } = require('otplib');
+    const plain = authenticator.generateSecret();
+    await db.user.update({where: {id: f.id}, data: {
+      totpSecretEnc: sealTotpSecret(plain, env.TOTP_SECRET_KEY),
+    }});
+    f.before = await snapshot(f.id);
+    codes = [{code: authenticator.generate(plain)}];
+    if (change.user === 'changed-secret')
+      change.secretEnc = sealTotpSecret(authenticator.generateSecret(), env.TOTP_SECRET_KEY);
+  }
   const start = i => submit(endpoints[i], f.challenges[i], codes[i], f.group,
     s.pre ? undefined : ids[i]);
   let pending;
@@ -431,16 +464,16 @@ async function runGuard(s, iteration, endpoints) {
     assert.deepEqual(await snapshot(f.id), f.before, 'Writes before release');
     assert.equal((await witness(f.id)).length, 0);
   }
-  await applyGuard(f, s.change);
+  await applyGuard(f, change);
   const baseline = await snapshot(f.id);
   // A no-FK Challenge permits the orphaned-User case. Refuse a fixture that
   // would instead test only the higher-priority absent Challenge.
   if (s.change.user === 'delete') {
     assert.equal(baseline.user, null);
-    assert.equal(baseline.challenges.length, 2);
+    assert.equal(baseline.challenges.length, ids.length);
   }
   const trace = await witness(f.id);
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < ids.length; i++) {
     if (!s.pre) await release(f.control, ids[i]);
     const result = await (s.pre ? start(i) : pending[i]);
     checkResponse(result, s.status);
@@ -450,7 +483,7 @@ async function runGuard(s, iteration, endpoints) {
   assert.deepEqual(await snapshot(f.other), f.otherBefore);
   assert.equal((await witness(f.other)).length, 0);
   console.log(JSON.stringify({ scenario: s.name, ids: s.ids, iteration, pass: true,
-    statuses: [s.status, s.status], witness: true }));
+    statuses: ids.map(() => s.status), witness: true }));
 }
 
 /** Check the six admitted requests in explicit commit order, including every
@@ -1196,6 +1229,137 @@ async function runRestartCommitted(s, iteration, endpoints) {
     statuses: [200, 400], witness: true}));
 }
 
+/** One fresh, isolated fixture per exact lock boundary and credential kind.
+ * Only final guards see the test clock, not the admission or TOTP clock.
+ */
+async function runLockBoundary(s, iteration, endpoints) {
+  const f = await boundaryFixture(s, iteration, 1);
+  const {authenticator} = require('otplib');
+  const plain = authenticator.generateSecret();
+  await db.user.update({where: {id: f.id}, data: {
+    totpSecretEnc: sealTotpSecret(plain, env.TOTP_SECRET_KEY),
+  }});
+  const admitted = await snapshot(f.id);
+  const id = 'req-boundary';
+  const input = s.candidate === 'TOTP' ? {code: authenticator.generate(plain)} :
+    {recoveryCode: s.candidate === 'R' ? f.recovery : f.invalid};
+  const pending = submit(endpoints[0], f.challenges[0], input, f.group, id, true);
+  await waitReady(f.control, [id]);
+  assert.deepEqual(await snapshot(f.id), admitted);
+  assert.equal((await witness(f.id)).length, 0);
+  // Keep the Challenge valid across the entire +/-1ms boundary.
+  const lockAt = new Date(admitted.challenges[0].expiresAt.getTime() - 60000);
+  if (s.lock === 'old') {
+    await db.user.update({where: {id: f.id}, data: {lockUntil: lockAt}});
+  } else {
+    await db.mfaLoginAttempt.update({where: {userId: f.id}, data: {
+      failCount: 5, lockedUntil: lockAt,
+    }});
+  }
+  const baseline = await snapshot(f.id);
+  const trace = await witness(f.id);
+  await controlFile(f, id, '.clock.json', {now: new Date(lockAt.getTime() + s.offset).toISOString()});
+  await release(f.control, id);
+  checkResponse(await pending, s.status);
+  const final = await snapshot(f.id);
+  const observed = await witness(f.id);
+  assert.deepEqual(observed.slice(0, trace.length), trace);
+  const delta = observed.slice(trace.length);
+  if (s.status === 401 || s.status === 429) {
+    assert.deepEqual(final, baseline);
+    assert.equal(delta.length, 0);
+  } else if (s.status === 400) {
+    assert.deepEqual(final, {...baseline, attempt: {...baseline.attempt,
+      failCount: 1, lockedUntil: null, updatedAt: final.attempt.updatedAt}});
+    if (s.lock === 'old') checkRetryWrites(delta, 400, {initialCount: 0});
+    else {
+      // Accept one atomic 5->1 or a reset followed by the sole increment.
+      assert.ok(delta.length === 1 || delta.length === 2);
+      assert.ok(delta.every(row => row.operation === 'counter_update'));
+      assert.equal(delta[0].oldCount, 5);
+      assert.notEqual(delta[0].oldLock, null);
+      if (delta.length === 2) {
+        assert.equal(delta[0].newCount, 0);
+        assert.equal(delta[0].newLock, null);
+        assert.equal(delta[1].oldCount, 0);
+        assert.equal(delta[1].oldLock, null);
+      }
+      assert.equal(delta.at(-1).newCount, 1);
+      assert.equal(delta.at(-1).newLock, null);
+    }
+  } else {
+    checkState(final, {codes: s.candidate === 'TOTP' ? f.hashes : [f.hashes[1]],
+      count: 0, used: f.challenges[0]});
+    if (s.lock === 'old') checkRetryWrites(delta, 200, {initialCount: 0,
+      challengeId: f.challenges[0], sessionId: final.sessions[0].id});
+    else {
+      const reset = delta.filter(row => row.operation === 'counter_update');
+      assert.equal(reset.length, 1);
+      assert.equal(reset[0].oldCount, 5);
+      assert.notEqual(reset[0].oldLock, null);
+      assert.equal(reset[0].newCount, 0);
+      assert.equal(reset[0].newLock, null);
+      checkRetryWrites(delta.filter(row => row.operation !== 'counter_update'), 200,
+        {initialCount: 0, challengeId: f.challenges[0], sessionId: final.sessions[0].id});
+    }
+  }
+  assert.deepEqual(await snapshot(f.other), f.otherBefore);
+  assert.equal((await witness(f.other)).length, 0);
+  console.log(JSON.stringify({scenario: s.name, ids: s.ids, iteration, pass: true,
+    status: s.status, witness: true}));
+}
+
+/** Real TOTP input and fallback precedence; used Challenge must not succeed. */
+async function runTotpRegression(s, iteration, endpoints) {
+  const f = await boundaryFixture(s, iteration, 1);
+  const {authenticator} = require('otplib');
+  const plain = authenticator.generateSecret();
+  await db.user.update({where: {id: f.id}, data: {
+    totpSecretEnc: sealTotpSecret(plain, env.TOTP_SECRET_KEY),
+  }});
+  let code = authenticator.generate(plain);
+  if (s.mode === 'fallback') {
+    // Select an actual six-digit non-match across a wider window than the
+    // runtime allows, avoiding a coincidental valid code near a time slice.
+    const oldOptions = authenticator.options;
+    try {
+      authenticator.options = {...oldOptions, window: 2};
+      for (let i = 0; i < 100; i++) {
+        code = String(i).padStart(6, '0');
+        if (!authenticator.check(code, plain)) break;
+      }
+      assert.ok(!authenticator.check(code, plain));
+    } finally {
+      authenticator.options = oldOptions;
+    }
+  }
+  if (s.mode === 'used')
+    await db.loginChallenge.update({where: {id: f.challenges[0]}, data: {used: true}});
+  const baseline = await snapshot(f.id);
+  const trace = await witness(f.id);
+  const result = await submit(endpoints[0], f.challenges[0],
+    s.mode === 'used' ? {code} : {code, recoveryCode: f.recovery}, f.group);
+  const final = await snapshot(f.id);
+  const observed = await witness(f.id);
+  assert.deepEqual(observed.slice(0, trace.length), trace);
+  const delta = observed.slice(trace.length);
+  if (s.mode === 'used') {
+    checkResponse(result, 404);
+    assert.deepEqual(final, baseline);
+    assert.equal(delta.length, 0);
+  } else {
+    checkResponse(result, 200);
+    checkState(final, {codes: s.mode === 'priority' ? f.hashes : [f.hashes[1]],
+      count: 0, used: f.challenges[0]});
+    checkRetryWrites(delta, 200, {initialCount: 0,
+      challengeId: f.challenges[0], sessionId: final.sessions[0].id});
+  }
+  assert.deepEqual(await snapshot(f.other), f.otherBefore);
+  assert.equal((await witness(f.other)).length, 0);
+  console.log(JSON.stringify({scenario: s.name, ids: s.ids, iteration, pass: true,
+    status: result.status, witness: true}));
+}
+
 try {
   stage = 'target build';
   await stat(resolve(root, '.next/BUILD_ID'));
@@ -1240,6 +1404,8 @@ try {
       else if (s.kind === 'contention') await runContention(s, iteration, endpoints);
       else if (s.kind === 'crash') await runCrash(s, iteration, endpoints);
       else if (s.kind === 'restart-committed') await runRestartCommitted(s, iteration, endpoints);
+      else if (s.kind === 'lock-boundary') await runLockBoundary(s, iteration, endpoints);
+      else if (s.kind === 'totp-regression') await runTotpRegression(s, iteration, endpoints);
       else await runScenario(s, iteration, endpoints);
     }
   }

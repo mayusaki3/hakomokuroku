@@ -388,6 +388,42 @@ node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=sqlite-re
 
 独立SQLite試験2/2 PASS（6副試行、実SQLite、合成認証書込み）。runner構文・83件一覧PASS、対象build不在で実HTTPは事前条件未成立。実際のNext.js/Prisma競合分類・route受付点・process配置・再起動HTTPは未検証であり、006/008/016の親ID合格ではない。
 
+### 3.11 TOTP経路・厳密なロック境界・応答回帰（先行テストコード）
+
+snapshot runnerに50シナリオ追加（全133件）。既存のR/Xガード試験は維持し、TOTP成功候補を別fixtureで検証する。TOTPは実時刻で生成し、現行暗号形式の合成秘密鍵を使用する。
+
+| scenario | 親ID | 内容 |
+|---|---|---|
+| guard-totp-a〜n-post（14件） | 022-A〜N | 正しいTOTP受付後の各ガード変更。秘密鍵変更G/Lは新しい有効な暗号化秘密鍵で実施。 |
+| guard-totp-a〜f/h〜k/m-pre（11件） | 022-A〜F/H〜K/M | 受付前から拒否条件成立。 |
+| guard-j-absent-*（4件） | 022-J | Challenge不存在とUser無効・両ロックの複合条件。R/X組・TOTP各、受付前/後。 |
+| lock-boundary-old-*（9件） | 022-O | User.lockUntilの1ms前/一致/1ms後 × R/TOTP/X。 |
+| lock-boundary-dedicated-*（9件） | 022-O/004（一部） | 専用lockedUntilの1ms前/一致/1ms後 × R/TOTP/X。 |
+| totp-priority-valid | 028 | 正しいTOTPと有効Rを同時指定。200、R維持。 |
+| totp-priority-fallback | 028 | 不正な6桁TOTPと有効R。200、Rのみ消費。 |
+| totp-used-challenge | 021c/028 | 受付時usedのChallengeに正しいTOTPのみ。404、非加算・全状態不変。 |
+
+ロック試験では受付後に対象ロックを外部確定し、Challengeは全比較時刻で期限内に維持する。3.9の `<request-id>.clock.json` の適用対象を、当該loginの最終Challenge期限判定およびUser.lockUntil/専用lockedUntilの最終ロック判定、同じtransaction内の専用カウンター期限切れ処理に拡張する（初回受付・TOTP検証・他要求・全体時計には適用しない）。route側は未実装であり、実際の時刻注入の安全性は027/028で検証する。
+
+| ロック種類 | 1ms前 | 一致/1ms後：R/TOTP | 一致/1ms後：X |
+|---|---|---|---|
+| User.lockUntil | 401、不変 | 200、F=0 | 400、F=1 |
+| 専用L（F=5） | 429、不変 | 200、F=0/L=null | 400、F=1/L=null |
+
+専用期限切れXは確定counter遷移5→1、または同一transaction内の5→0→1を許容し、余分な加算・認証成功更新を拒否する。専用期限切れ成功は5→0/resetとclaim/Session各1件。旧ロックは専用F=0の別fixture。全ケースで独立snapshotとwitnessを比較し、別Userへの副作用なしを検証する。厳密なロック時刻以外の本番仕様は変更しない。
+
+全既存login/totpシナリオに対してHTTP bodyのkey/値を厳密比較し、余分な世代・判定情報の返却を拒否する。既存Cookie確認は維持。後段判定を呼ばないことのroute単体テスト、password loginのロック、入力異常・Cookie詳細・端末関連付け失敗・テスト機構無効化の残りは別途整備する。
+
+```sh
+node --check apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --list
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=guard-totp-g-post
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=lock-boundary-dedicated-equal-TOTP
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=totp-priority-fallback
+```
+
+runner構文・133件一覧（重複なし）PASS、既存独立テストも再実行PASS。新規helperなし。対象build不在のため実HTTPは事前条件未成立、022/004/021/028の親ID合格ではない。
+
 ## 4. MFA-MIG 詳細テストケース（8件）
 
 ### 4.1 既存DB fixture M

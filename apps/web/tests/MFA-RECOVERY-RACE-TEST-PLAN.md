@@ -223,3 +223,8 @@ The snapshot runner lists 77 scenarios (56 prior + 21). Section 3.9 of the detai
 ### Pre-admission ordering, real SQLite writer contention and process death (2026-12-22)
 
 The snapshot runner lists 83 scenarios (77 prior + 6). Detailed testcase specification section 3.10 describes pre-read versus post-read barriers, real SQLite busy classification, pre-COMMIT process pause and owned-process kill/restart. Python's standard-library worker holds BEGIN IMMEDIATE on the isolated DB only; it does not modify application rows. Two independent real SQLite tests passed (DELETE/WAL lock exclusion and four killed-writer trials with synthetic authentication writes). These are not route tests. HTTP syntax/list passed; HTTP execution blocked by missing build. Runtime hooks, actual Prisma retry classification, and Next.js worker ownership still require validation. No production changes.
+
+
+### TOTP guard paths and exact lock boundaries (2026-12-23)
+
+The snapshot runner lists 133 scenarios (83 prior + 50). Detailed testcase specification section 3.11 covers TOTP guard cases, combined missing-challenge priority, old/dedicated lock at -1/0/+1 ms for R/TOTP/X, TOTP precedence/fallback and used-challenge TOTP rejection. The per-request final guard clock contract now includes lock checks and dedicated lock rollover; no global clock change. Login/totp response body keys are compared exactly. Syntax/list and existing independent tests passed; actual HTTP remains blocked by missing build. Route hooks, actual TOTP/lock behavior, unit-level early-exit and remaining safety/regression cases are unverified. Production code/schema/migrations remain unchanged.
