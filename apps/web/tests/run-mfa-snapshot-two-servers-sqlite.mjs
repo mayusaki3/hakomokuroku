@@ -9,9 +9,10 @@
  * node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --without-witness --repeat=20
  */
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomBytes } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -23,6 +24,7 @@ import { checkUnlockedTrace } from './mfa-race-unlocked-oracle.mjs';
 import { makeReissueFixture, sealTotpSecret, checkReissueResult } from './mfa-reissue-fixture.mjs';
 import { MAX_GENERATION, checkGeneration, checkIssuedCodes, checkOverflowResponse } from './mfa-generation-oracle.mjs';
 import { checkRetryWrites } from './mfa-retry-oracle.mjs';
+import { checkLoginResponse } from './mfa-http-contract.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(join(root, 'package.json'));
@@ -44,6 +46,13 @@ const guardCases = [
   ['n', 429, { consumed: true, mfaLock: true }],
 ];
 const scenarios = [
+  ...['normal', 'mode-absent', 'wrong-secret', 'missing-secret', 'malformed-group', 'malformed-id'].map(mode => ({
+    name: 'safety-' + mode, ids: '027/028', kind: 'safety', mode,
+  })),
+  ...['content-type', 'json', 'array', 'challenge', 'factor'].map(mode => ({
+    name: 'invalid-request-' + mode, ids: '028', kind: 'invalid-request', mode,
+  })),
+  {name: 'device-bind-failure', ids: '028', kind: 'device-failure'},
   ...guardCases.flatMap(([letter, status, change]) => {
     const post = {name: 'guard-totp-' + letter + '-post', ids: '022' + letter,
       kind: 'guard', status, change, totp: true};
@@ -133,14 +142,15 @@ assert.ok(args.every(arg => arg === '--list' || arg === '--without-witness' ||
   arg.startsWith('--repeat=') || arg.startsWith('--scenario=')), 'Unknown argument');
 assert.ok(Number.isSafeInteger(repeat) && repeat >= 1 && repeat <= 100, 'Repeat must be 1..100');
 assert.ok(!scenarioArg || scenarios.some(s => s.name === scenarioArg), 'Unknown scenario');
-assert.ok(!withoutWitness || !scenarioArg || scenarioArg === 'mixed-simultaneous',
-  'Uninstrumented scope is MFA-RACE-013 only');
+const uninstrumented = ['mixed-simultaneous', 'safety-normal', 'safety-mode-absent'];
+assert.ok(!withoutWitness || !scenarioArg || uninstrumented.includes(scenarioArg),
+  'Uninstrumented scope is MFA-RACE-013 and normal-startup safety');
 if (args.includes('--list')) {
   console.log(JSON.stringify(scenarios.map(s => ({ scenario: s.name, ids: s.ids })), null, 2));
   process.exit(0);
 }
-const selected = withoutWitness ? scenarios.filter(s => s.name === 'mixed-simultaneous') :
-  scenarios.filter(s => !scenarioArg || s.name === scenarioArg);
+const selected = scenarios.filter(s => (!withoutWitness || uninstrumented.includes(s.name)) &&
+  (!scenarioArg || s.name === scenarioArg));
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const secret = randomBytes(32).toString('hex');
@@ -171,11 +181,11 @@ async function freePort() {
 }
 
 /** Start one independent real Next.js process. Never print server output/secrets. */
-async function startServer(port) {
+async function startServer(port, serverEnv = env) {
   const child = spawn(process.execPath, [
     resolve(root, 'node_modules/next/dist/bin/next'), 'start',
     '-p', String(port), '-H', '127.0.0.1',
-  ], { cwd: root, env, stdio: 'ignore', windowsHide: true });
+  ], { cwd: root, env: serverEnv, stdio: 'ignore', windowsHide: true });
   const entry = { child, closed: false };
   entry.finished = new Promise(done => {
     child.once('error', () => { entry.closed = true; done(); });
@@ -212,23 +222,13 @@ function submit(endpoint, challengeId, code, group, requestId, testControl = fal
     signal: AbortSignal.any([abort.signal, AbortSignal.timeout(30000)]),
   }).then(async response => ({
     status: response.status, body: await response.json(),
-    cookie: response.headers.get('set-cookie'),
+    cookie: response.headers.get('set-cookie'), cookies: response.headers.getSetCookie(),
   })).catch(() => ({ status: -1 }));
 }
 
 /** HTTP contract; do not print response body or cookie on failure. */
 function checkResponse(result, status) {
-  assert.equal(result.status, status, 'Unexpected HTTP status');
-  if (status === 200) {
-    assert.deepEqual(result.body, {ok: true}, 'Success body mismatch');
-    assert.ok(result.cookie?.includes('hk_session=') && result.cookie?.includes('hk_device='),
-      'Success cookies missing');
-  } else {
-    assert.deepEqual(result.body, {ok: false, error: ({
-      400: 'auth_failed', 401: 'unauthorized', 404: 'not_found', 429: 'too_many_attempts', 500: 'internal_error',
-    })[status]}, 'Failure body mismatch');
-    assert.equal(result.cookie, null, 'Failure must not set cookie');
-  }
+  checkLoginResponse(result, status);
 }
 
 /** Read persisted state using the runner's separate Prisma connection. */
@@ -402,7 +402,8 @@ async function boundaryFixture(s, iteration, size) {
       lastLoginAt: initialLogin, totpFailCount: 2,
     }});
     await db.mfaLoginAttempt.create({ data: { userId, failCount: userId === id ? 0 : 3 } });
-    await db.$executeRawUnsafe('DELETE FROM "_MfaRaceWitness" WHERE userId = ?', userId);
+    if (!withoutWitness)
+      await db.$executeRawUnsafe('DELETE FROM "_MfaRaceWitness" WHERE userId = ?', userId);
   }
   for (const challengeId of challenges)
     await db.loginChallenge.create({ data: { id: challengeId, userId: id,
@@ -719,7 +720,7 @@ async function callApi(endpoint, path, method = 'POST', body, token) {
   }).then(async response => {
     const raw = await response.text();
     return {status: response.status, body: raw ? JSON.parse(raw) : null,
-      cookie: response.headers.get('set-cookie')};
+      cookie: response.headers.get('set-cookie'), cookies: response.headers.getSetCookie()};
   }).catch(() => ({status: -1}));
 }
 
@@ -1360,6 +1361,143 @@ async function runTotpRegression(s, iteration, endpoints) {
     status: result.status, witness: true}));
 }
 
+/** Send raw synthetic HTTP; a stalled or malformed response is a failing status. */
+async function rawLogin(endpoint, headers, body) {
+  return fetch(endpoint, {method: 'POST', headers, body,
+    signal: AbortSignal.any([abort.signal, AbortSignal.timeout(5000)]),
+  }).then(async response => ({status: response.status, body: await response.json(),
+    cookies: response.headers.getSetCookie()})).catch(() => ({status: -1}));
+}
+
+/** Exercise disabled/unauthorized test control with actual success and failure.
+ * Authorized malformed control identifiers fail closed before any auth write.
+ */
+async function runSafety(s, iteration, endpoints) {
+  const f = await boundaryFixture(s, iteration, 2);
+  const normal = ['normal', 'mode-absent'].includes(s.mode);
+  const malformed = ['malformed-group', 'malformed-id'].includes(s.mode);
+  const serverEnv = {...env};
+  if (normal) {
+    delete serverEnv.MFA_RACE_TEST_MODE;
+    if (s.mode === 'normal') {
+      delete serverEnv.MFA_RACE_TEST_SECRET;
+      delete serverEnv.MFA_RACE_TEST_DIR;
+    }
+  }
+  const endpoint = normal ? await startServer(await freePort(), serverEnv) : endpoints[0];
+  try {
+    const statuses = [];
+    for (let i = 0; i < 2; i++) {
+      const requestId = 'req-safety-' + i;
+      await controlFile(f, requestId, '.fault.json', {attempt: 1, kind: 'fatal'});
+      await controlFile(f, requestId, '.clock.json', {now: '2099-01-01T00:00:00.000Z'});
+      const files = (await readdir(f.control)).sort();
+      const groups = (await readdir(barriers)).sort();
+      const headers = {'content-type': 'application/json',
+        'x-mfa-race-test-secret': s.mode === 'wrong-secret' ? '0'.repeat(64) : secret,
+        'x-mfa-race-test-group': s.mode === 'malformed-group' ? 'bad!group' : f.group,
+        'x-mfa-race-test-request-id': s.mode === 'malformed-id' ? 'bad!id' : requestId,
+        'x-mfa-race-test-control': '1'};
+      if (s.mode === 'missing-secret') delete headers['x-mfa-race-test-secret'];
+      // Ensure a wrong secret really differs even in the improbable all-zero case.
+      if (s.mode === 'wrong-secret') headers['x-mfa-race-test-secret'] =
+        (secret[0] === '0' ? '1' : '0') + secret.slice(1);
+      const result = await rawLogin(endpoint, headers, JSON.stringify({
+        challengeId: f.challenges[i], recoveryCode: i === 0 ? f.invalid : f.recovery,
+      }));
+      const status = malformed ? 500 : i === 0 ? 400 : 200;
+      checkLoginResponse(result, status);
+      statuses.push(status);
+      assert.deepEqual((await readdir(f.control)).sort(), files, 'Unexpected control file');
+      assert.deepEqual((await readdir(barriers)).sort(), groups, 'Unexpected control directory');
+      const final = await snapshot(f.id);
+      if (malformed) assert.deepEqual(final, f.before);
+      else checkState(final, {codes: i === 0 ? f.hashes : [f.hashes[1]],
+        count: i === 0 ? 1 : 0, used: i === 0 ? undefined : f.challenges[i]});
+      if (!withoutWitness) {
+        const trace = await witness(f.id);
+        if (malformed) assert.equal(trace.length, 0);
+        else if (i === 0) checkRetryWrites(trace, 400, {initialCount: 0});
+        else {
+          checkRetryWrites(trace.slice(0, 1), 400, {initialCount: 0});
+          checkRetryWrites(trace.slice(1), 200, {initialCount: 1,
+            challengeId: f.challenges[i], sessionId: final.sessions[0].id});
+        }
+      }
+    }
+    assert.deepEqual(await snapshot(f.other), f.otherBefore);
+    if (withoutWitness) {
+      const artifacts = await db.$queryRawUnsafe(
+        "SELECT name FROM sqlite_schema WHERE name GLOB '_MfaRaceWitness*'");
+      assert.equal(artifacts.length, 0, 'Unexpected observer artifacts');
+    } else assert.equal((await witness(f.other)).length, 0);
+    console.log(JSON.stringify({scenario: s.name, ids: s.ids, iteration, pass: true,
+      statuses, witness: !withoutWitness}));
+  } finally {
+    if (normal) await killOwnedServer([endpoint], 0);
+  }
+}
+
+/** Invalid input exits before any authenticated state mutation or cookie. */
+async function runInvalidRequest(s, iteration, endpoints) {
+  const f = await boundaryFixture(s, iteration, 1);
+  const valid = {challengeId: f.challenges[0], recoveryCode: f.recovery};
+  const bodies = {'content-type': JSON.stringify(valid), json: '{', array: '[]',
+    challenge: JSON.stringify({recoveryCode: f.recovery}),
+    factor: JSON.stringify({challengeId: f.challenges[0]})};
+  const result = await rawLogin(endpoints[0],
+    {'content-type': s.mode === 'content-type' ? 'text/plain' : 'application/json',
+      'x-mfa-race-test-secret': secret, 'x-mfa-race-test-group': f.group,
+      'x-mfa-race-test-request-id': 'req-invalid', 'x-mfa-race-test-control': '1'},
+    bodies[s.mode]);
+  checkLoginResponse(result, 400, 'invalid_request');
+  assert.deepEqual(await snapshot(f.id), f.before);
+  assert.deepEqual(await snapshot(f.other), f.otherBefore);
+  assert.equal((await witness(f.id)).length, 0);
+  assert.equal((await witness(f.other)).length, 0);
+  assert.deepEqual(await readdir(f.control), []);
+  console.log(JSON.stringify({scenario: s.name, ids: s.ids, iteration, pass: true, status: 400}));
+}
+
+/** Simulate a real zero-row device bind after auth commit, on the owned DB only.
+ * A scoped SQLite trigger ignores that update; production code is unmodified.
+ */
+async function runDeviceFailure(s, iteration, endpoints) {
+  const f = await boundaryFixture(s, iteration, 1);
+  await db.mfaLoginAttempt.update({where: {userId: f.id}, data: {failCount: 2}});
+  const baseline = await witness(f.id);
+  assert.match(f.id, /^[a-zA-Z0-9_-]+$/);
+  await db.$executeRawUnsafe(`CREATE TRIGGER "_MfaTestDeviceBindFailure"
+    BEFORE UPDATE OF deviceId ON "AuthSession"
+    WHEN NEW.userId = '${f.id}' AND NEW.deviceId IS NOT NULL
+    BEGIN SELECT RAISE(IGNORE); END`);
+  try {
+    const result = await submit(endpoints[0], f.challenges[0], f.recovery, f.group);
+    checkResponse(result, 500);
+    const final = await snapshot(f.id);
+    assert.equal(final.user.recoveryCodeGeneration, 7n);
+    assert.ok(isDeepStrictEqual(final.user.recoveryCodes, [f.hashes[1]]), 'Recovery set mismatch');
+    assert.equal(final.user.totpFailCount, 2);
+    assert.ok(final.user.lastLoginAt > initialLogin);
+    assert.equal(final.attempt.failCount, 0);
+    assert.equal(final.attempt.lockedUntil, null);
+    assert.equal(final.challenges[0].used, true);
+    assert.equal(final.sessions.length, 1);
+    assert.ok(final.sessions[0].revokedAt instanceof Date, 'New session was not revoked');
+    assert.equal(final.sessions[0].deviceId, null);
+    assert.equal(await db.device.count({where: {userId: f.id}}), 1, 'Device was not registered');
+    const trace = await witness(f.id);
+    assert.deepEqual(trace.slice(0, baseline.length), baseline);
+    checkRetryWrites(trace.slice(baseline.length), 200, {initialCount: 2,
+      challengeId: f.challenges[0], sessionId: final.sessions[0].id});
+    assert.deepEqual(await snapshot(f.other), f.otherBefore);
+    assert.equal((await witness(f.other)).length, 0);
+    console.log(JSON.stringify({scenario: s.name, ids: s.ids, iteration, pass: true, status: 500}));
+  } finally {
+    await db.$executeRawUnsafe('DROP TRIGGER "_MfaTestDeviceBindFailure"');
+  }
+}
+
 try {
   stage = 'target build';
   await stat(resolve(root, '.next/BUILD_ID'));
@@ -1406,6 +1544,9 @@ try {
       else if (s.kind === 'restart-committed') await runRestartCommitted(s, iteration, endpoints);
       else if (s.kind === 'lock-boundary') await runLockBoundary(s, iteration, endpoints);
       else if (s.kind === 'totp-regression') await runTotpRegression(s, iteration, endpoints);
+      else if (s.kind === 'safety') await runSafety(s, iteration, endpoints);
+      else if (s.kind === 'invalid-request') await runInvalidRequest(s, iteration, endpoints);
+      else if (s.kind === 'device-failure') await runDeviceFailure(s, iteration, endpoints);
       else await runScenario(s, iteration, endpoints);
     }
   }

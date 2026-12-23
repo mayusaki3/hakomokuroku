@@ -424,6 +424,34 @@ node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=totp-prio
 
 runner構文・133件一覧（重複なし）PASS、既存独立テストも再実行PASS。新規helperなし。対象build不在のため実HTTPは事前条件未成立、022/004/021/028の親ID合格ではない。
 
+### 3.12 MFA-RACE-027/028 テスト制御の無効化・応答・端末関連付け（先行テストコード）
+
+snapshot runnerに12シナリオを追加（全145件）。対象は実HTTPとrunner所有の隔離DBのみ。本番コード・schema・migrationには変更を加えない。
+
+| scenario | 親ID | 期待 |
+|---|---|---|
+| safety-normal | 027/028 | 通常起動（mode/secret/dir未設定）へ正規形の制御headerを送信。通常のX=400/F=1、R=200/F=0、制御markerなし |
+| safety-mode-absent | 027/028 | secret/dirが設定されていてもmode未設定では制御無効。同上 |
+| safety-wrong-secret / safety-missing-secret | 027/028 | 明示modeの隔離起動でも不一致/欠落secretで制御無効。同上 |
+| safety-malformed-group / safety-malformed-id | 027/028 | 正しいsecretかつ明示modeで不正な制御IDを指定。先行試験上のfail-closed期待は500 internal_error、Cookieなし、認証状態・marker不変。通常運用時の入力エラー契約とは区別 |
+| invalid-request-{content-type,json,array,challenge,factor} | 028 | 不正Content-Type、JSON構文、配列、Challenge欠落、認証要素欠落それぞれ400 invalid_request、完全snapshot/観測不変、Cookie/markerなし |
+| device-bind-failure | 028 | R認証成功transaction後、端末関連付け失敗。500 internal_error・Cookieなし、新Session失効、Challenge使用済、R消費済、g不変、F=2→0、追加失敗加算なし |
+
+- safetyの各要求では当該合成IDのfatalと未来時刻fixtureを事前作成し、認証結果を変えず新規制御ファイル/ディレクトリを生成しないことを確認する。通常起動は別のrunner所有Next processで実行。未設定modeについて現行バリアは必須modeを検査していないため、目標実装で修正・検証する。正しいsecretでの不正制御IDは試験上の内部エラー期待とし、一般利用者の通常認証契約を変更しない。
+- `--without-witness` は既存mixed-simultaneousに加えnormal/mode-absentを実行可能とする。個別scenario指定を尊重し、隔離DBで認証後にも観測table/trigger不在を確認する。
+- 端末関連付け失敗はrunnerが対象合成Userだけを対象にしたSQLiteのBEFORE UPDATE OF deviceId trigger/RAISE(IGNORE)を一時作成し、実際のbindSessionDeviceが更新0件となるようにする。前段の端末登録1件、新Session作成1件、失効、認証成功の確定観測を比較し、finallyでtriggerを削除する。新たな本番故障注入hookは不要。
+- MFA-RACE-028-H01/H02：独立HTTP oracleは既存JSONの厳密一致、成功時hk_session/hk_device各1件のみ、形式、Path=/、HttpOnly、Secure、SameSite=Lax、30日/365日Max-Age、Domainなし、全失敗時Set-Cookie 0件を検査する。生Cookie/JSONをassert出力しない。別の認証・generation応答にこのlogin専用oracleを誤適用しない。
+- 実際の非loopback拒否、mode以外のgate欠落、ログの機密露出、reissue fixtureの通常運用無効化、観測schemaの実migration/通常build検証、実HTTP・route単体試験は未完。親IDの合格判定は保留。
+
+```sh
+node --test --experimental-test-coverage --test-coverage-exclude='**/*.selftest.mjs' --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 apps/web/tests/mfa-http-contract.selftest.mjs
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --without-witness --scenario=safety-normal
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --without-witness --scenario=safety-mode-absent
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=device-bind-failure
+```
+
+独立oracle 2/2 PASS（line/branch/function各100%、statement個別指標なし）、runner構文・145件一覧重複なし。対象build不在のため実HTTPは事前条件未成立。
+
 ## 4. MFA-MIG 詳細テストケース（8件）
 
 ### 4.1 既存DB fixture M

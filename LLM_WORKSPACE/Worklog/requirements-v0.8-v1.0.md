@@ -1443,3 +1443,11 @@ URLは格納しない。
 - 詳細仕様3.11と競合計画を更新。3.9の固定時刻接続契約を最終User/専用ロック判定および専用期限切れ処理にも適用する（route側未実装、通常運用無効・他時刻に影響なしを要検証）。本番認証判定仕様は変更しない。
 - 実測：runner構文・133件一覧重複なし。Node既存19/19 PASS（対象helper5ファイルline/branch/function各100%、テストファイル除外・statement個別指標なし）、Python観測5/5・実SQLite競合/kill2/2 PASS。新規単体helperなし。実HTTP起動は .next/BUILD_ID 不在で事前条件未成立。新規50件の実HTTP・TOTP/ロック時刻・route単体は未実測。親ID合格ではない。
 - 次工程：027/028テスト専用機構の安全gate・通常起動無効、入力異常・Cookie/応答・端末関連付け回帰と残存副ケース、MFA-MIG-001〜008移行テスト。実GC未実装、本番schema/migration/route・実DB・GC変更なし。HLDocS validator未実施。GC-R01継続中。
+
+### 21.35 テスト制御安全gate・HTTP応答・端末関連付け回帰先行整備（2026-12-23）
+
+- develop `dea2f787e6ad8c373111400471e298fa65bc47ae` の詳細テスト仕様、runner、現行login/totp route、バリア、Cookie設定、端末登録・関連付けを参照。runnerのGit blob SHA一致を確認。現行バリアは明示mode必須ではなく目標実装で未解決。
+- `mfa-http-contract.selftest.mjs` を先行作成しhelper未存在で失敗確認後、`mfa-http-contract.mjs` を追加。028-H01/H02で厳密body・Cookie形式/属性/件数・失敗時Cookieなしを確認しrunnerのlogin判定へ適用。
+- runnerに027/028安全gate6件、入力異常5件、端末bind失敗1件（全145件）。通常起動を別processで試験、観測なし実行対象を拡張。端末bind失敗はrunner所有DB限定の対象User scoped temporary triggerで更新0件を再現し、本番hookは追加しない。認証成功確定と端末bind失敗を区別し、新Session失効、R消費、Fリセット、追加加算なしを確認する構成。正規secretで不正制御IDの場合の500は先行テスト上のfail-closed期待。詳細仕様3.12と競合計画に記録。
+- 実測：新規oracle2/2、Node全21/21 PASS（対象helper6ファイルline/branch/function各100%、テストファイル除外・statement個別指標なし）、Python観測5/5・実SQLite競合2/2 PASS。runner構文・145件一覧重複なし。通常起動HTTPは .next/BUILD_ID 不在で事前条件未成立。新規HTTP12件、実routeの通常gate・Cookie/端末関連付け、non-loopback、reissue fixture gate、ログ非露出等は未実測。親ID合格ではない。
+- 次工程：MFA-MIG-001〜008の移行先行テスト整備。027/028残存安全条件の実装・検証及び実HTTP/GC接続は後続。本番schema/migration/route・実DB・GC変更なし。HLDocS validator未実施。GC-R01継続中。
