@@ -1467,3 +1467,11 @@ URLは格納しない。
 - 独立SQLite中断試験005-I01（DELETE/WAL×SQL故障/子process kill×4境界=16副試行）、006-I02（未checkpoint WAL確定変更+合成release/config/storage復元）、006-I03（公開後確定変更・現時点保全と旧backupの危険差分）を追加。合成DDL/台帳・操作であり実Prisma/実認証/実releaseの故障・復旧ではない。外部DB入力なし、所有一時dir/子processのみ。詳細仕様4.4、競合計画に反映。
 - 実測：Node新規oracle1件、累計26/26 PASS（helper7ファイルline/branch/function各100%、statement個別指標なし）、独立SQLite中断/復旧19/19 PASS（16副試行と親1、復旧2）、Python観測5/5・競合2/2 PASS。実runner構文・一覧PASS、新migration不在で事前条件未成立。実Prisma再実行/台帳故障境界/復元・実release停止再開/運用gateは未検証。親IDの合格ではない。
 - 次工程：MFA-MIG-007（移行後認証）/008（切替gate）先行テスト。その後実targetに接続する。実DB、schema/migration/route、GC変更なし。HLDocS validator未実施。GC-R01継続中。
+
+### 21.38 MFA-MIG-007/008 移行済み認証・公開条件先行テスト（2026-12-24）
+
+- develop `5ea77c00f1c889f999fc36ccbb78c9111d8219f5` の最新詳細仕様、DB 19.8.1、共通GC 7.1、M fixture、auth/me/reissue、runner等を確認。変更対象runnerのGit blob SHA一致。
+- snapshot runnerにfresh/upgradeの実Prisma migration modeを追加、既存145 RACEシナリオ維持。upgradeでは移行前に合成暗号秘密鍵/Session tokenHash/追加Challengeを投入し、履歴checksum・台帳・全保持snapshot検証後に既存Session、専用ロック、R消費/再使用/旧消費Code、正規reissue/g=1nの007 HTTPを1回実行する構成。db pushは007合格根拠外。
+- 008-G01〜G03単体を先行作成しhelper未存在で失敗確認後、`mfa-cutover-oracle.mjs` を追加。事前停止・監査承認・backup、migration後の整合/新release限定、公開と独立GC条件を比較。証拠判定のみで実運用制御コードではない。詳細仕様4.5/競合計画反映。
+- 実測：新規oracle3/3、Node累計29/29 PASS（helper8ファイルline/branch/function各100%、statement個別指標なし）、Python観測5/5・競合2/2、SQLite中断/復旧19/19 PASS。runner構文・145一覧PASS。実HTTPは .next/BUILD_ID 不在で事前条件未成立。実target migration/全RACE両DB/実公開gateは未検証。007/008親ID合格ではない。
+- MFA-MIG-001〜008の先行資材・未検証条件を整備。次工程：残存先行試験（実GC接続・安全gate/ログ・route単体等）の棚卸しと設計確定範囲の確認後、本番実装工程へ。実DB、schema/migration/route、GC変更なし。HLDocS validator未実施。GC-R01継続中。

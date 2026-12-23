@@ -7,12 +7,14 @@
  * Run from repo root:
  * node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --repeat=20
  * node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --without-witness --repeat=20
+ * node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --migration=fresh --repeat=20
+ * node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --migration=upgrade --repeat=20
  */
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomBytes } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -25,6 +27,7 @@ import { makeReissueFixture, sealTotpSecret, checkReissueResult } from './mfa-re
 import { MAX_GENERATION, checkGeneration, checkIssuedCodes, checkOverflowResponse } from './mfa-generation-oracle.mjs';
 import { checkRetryWrites } from './mfa-retry-oracle.mjs';
 import { checkLoginResponse } from './mfa-http-contract.mjs';
+import { assertPreserved, assertTarget, readMigrationState } from './mfa-migration-oracle.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(join(root, 'package.json'));
@@ -137,9 +140,11 @@ const args = process.argv.slice(2);
 const repeatArg = args.find(arg => arg.startsWith('--repeat='));
 const repeat = repeatArg ? Number(repeatArg.slice('--repeat='.length)) : 1;
 const withoutWitness = args.includes('--without-witness');
+const migration = args.find(arg => arg.startsWith('--migration='))?.slice('--migration='.length);
+assert.ok(migration === undefined || ['fresh','upgrade'].includes(migration), 'Invalid migration mode');
 const scenarioArg = args.find(arg => arg.startsWith('--scenario='))?.slice('--scenario='.length);
 assert.ok(args.every(arg => arg === '--list' || arg === '--without-witness' ||
-  arg.startsWith('--repeat=') || arg.startsWith('--scenario=')), 'Unknown argument');
+  arg.startsWith('--repeat=') || arg.startsWith('--scenario=') || arg.startsWith('--migration=')), 'Unknown argument');
 assert.ok(Number.isSafeInteger(repeat) && repeat >= 1 && repeat <= 100, 'Repeat must be 1..100');
 assert.ok(!scenarioArg || scenarios.some(s => s.name === scenarioArg), 'Unknown scenario');
 const uninstrumented = ['mixed-simultaneous', 'safety-normal', 'safety-mode-absent'];
@@ -1498,17 +1503,142 @@ async function runDeviceFailure(s, iteration, endpoints) {
   }
 }
 
+/** Stage actual historical/target migrations only inside the owned directory.
+ * No external DB path or old/new concurrent release. Target schema supplies
+ * the existing SQLite datasource, and deploy is not replaced by db push.
+ */
+async function setupMigratedDb(mode) {
+  const {DatabaseSync} = await import('node:sqlite');
+  const source = join(root, 'prisma');
+  const history = JSON.parse(await readFile(join(root, 'tests/fixtures/mfa-migration-history.json'), 'utf8'));
+  const names = (await readdir(join(source, 'migrations'), {withFileTypes: true}))
+    .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
+  assert.ok(names.length === history.length + 1 && history.every((entry,i) => names[i] === entry.name),
+    'Target migration not present');
+  for (const entry of history) assert.equal(hash(await readFile(join(source, 'migrations', entry.name, 'migration.sql'))), entry.checksum);
+  const targetName = names.at(-1);
+  const targetChecksum = hash(await readFile(join(source, 'migrations', targetName, 'migration.sql')));
+  const staging = join(directory, 'migration');
+  await mkdir(join(staging, 'migrations'), {recursive:true});
+  const schema = await readFile(join(source, 'schema.prisma'), 'utf8');
+  assert.match(schema, /datasource db\s*\{\s*provider\s*=\s*"sqlite"\s*url\s*=\s*env\("DATABASE_URL"\)\s*\}/);
+  assert.equal((schema.match(/datasource\s+\w+\s*\{/g) ?? []).length, 1);
+  assert.match(schema, /recoveryCodeGeneration\s+BigInt\s+@default\(0\)/);
+  await writeFile(join(staging, 'schema.prisma'), schema, {flag:'wx'});
+  await cp(join(source, 'migrations/migration_lock.toml'), join(staging,'migrations/migration_lock.toml'));
+  const copyMigration = name => cp(join(source,'migrations',name), join(staging,'migrations',name), {recursive:true,force:false,errorOnExist:true});
+  for (const name of (mode === 'upgrade' ? names.slice(0,-1) : names)) await copyMigration(name);
+  const cli = cmd => {
+    const proc = spawnSync(process.execPath,[resolve(root,'node_modules/prisma/build/index.js'),'migrate',cmd,'--schema',join(staging,'schema.prisma')],
+      {cwd:staging,env,stdio:'ignore',timeout:120000,windowsHide:true});
+    assert.equal(proc.status,0,'Isolated migrate command failed');
+  };
+  const inspect = operation => {
+    const sql = new DatabaseSync(join(directory,'isolated.db'));
+    try { sql.exec('PRAGMA foreign_keys=ON'); return operation(sql); }
+    finally { sql.close(); }
+  };
+  const ledger = (state, manifest) => {
+    const rows = state.data._prisma_migrations;
+    assert.equal(rows.length,manifest.length);
+    for (const entry of manifest) {
+      const matches = rows.filter(row => row.migration_name === entry.name);
+      assert.ok(matches.length === 1 && matches[0].checksum === entry.checksum &&
+        matches[0].finished_at !== null && matches[0].rolled_back_at === null &&
+        matches[0].applied_steps_count > 0n,'Unexpected migration ledger');
+    }
+  };
+  cli('deploy'); cli('status');
+  await stat(join(directory,'isolated.db'));
+  let before, credentials;
+  if (mode === 'upgrade') {
+    const {authenticator} = require('otplib');
+    credentials = {totp:authenticator.generateSecret(), live:randomBytes(32).toString('base64url'),
+      revoked:randomBytes(32).toString('base64url'), expired:randomBytes(32).toString('base64url')};
+    const fixture = await readFile(join(root,'tests/fixtures/mfa-migration-fixture.sql'),'utf8');
+    before = inspect(sql => {
+      sql.exec(fixture);
+      // Replace preservation-only dummy values with real synthetic auth material
+      // BEFORE migration so the regression demonstrates legacy data retention.
+      sql.prepare('UPDATE "User" SET totpSecretEnc=? WHERE id=?')
+        .run(sealTotpSecret(credentials.totp,env.TOTP_SECRET_KEY),'mfa-r');
+      for (const key of ['live','revoked','expired'])
+        assert.equal(sql.prepare('UPDATE "AuthSession" SET tokenHash=? WHERE id=?')
+          .run(hash(credentials[key]),'s-'+key).changes,1);
+      const insert = sql.prepare('INSERT INTO "LoginChallenge"(id,userId,expiresAt) VALUES (?,?,?)');
+      for (const id of ['c-mig-replay','c-mig-old']) insert.run(id,'mfa-r','2099-01-01T00:00:00Z');
+      const state = readMigrationState(sql);
+      ledger(state,history);
+      return state;
+    });
+    await copyMigration(targetName);
+    cli('deploy'); cli('status');
+  }
+  inspect(sql => {
+    assertTarget(sql);
+    const after = readMigrationState(sql);
+    ledger(after,[...history,{name:targetName,checksum:targetChecksum}]);
+    if (before) assertPreserved(before,after,{migration_name:targetName,checksum:targetChecksum});
+  });
+  return credentials;
+}
+
+/** MFA-MIG-007: one real HTTP sequence using rows that predate migration.
+ * Runs once on the upgraded DB before regular RACE fixtures; no auth bypass.
+ */
+async function runMigratedAuth(endpoints, credentials) {
+  const id = 'mfa-r';
+  const before = await snapshot(id);
+  checkGeneration(before.user,0n);
+  assert.ok(isDeepStrictEqual(before.user.recoveryCodes,['MIG-r','MIG-r2'].map(hash)));
+  for (const key of ['live','revoked','expired']) {
+    const result = await callApi(endpoints[0],'/api/auth/me','GET',undefined,credentials[key]);
+    assert.equal(result.status,200);
+    assert.ok(isDeepStrictEqual(result.body,key === 'live' ? {ok:true,user:{id,userId:id}} : {ok:false,user:null}),
+      'Migrated session contract mismatch');
+    assert.equal(result.cookie,null);
+  }
+  const locked = await snapshot('mfa-lock');
+  checkResponse(await submit(endpoints[1],'c-locked','MIG-lock'),429);
+  assert.ok(isDeepStrictEqual(await snapshot('mfa-lock'),locked),'Migrated lock changed');
+  if (!withoutWitness) assert.equal((await witness('mfa-lock')).length,0);
+
+  let previous = await checkGenerationLogin(endpoints[0],id,'c-live',{recoveryCode:'MIG-r'},[hash('MIG-r2')],0n);
+  for (const [challenge,code,count] of [['c-mig-replay','MIG-r',1],['c-mig-old','MIG-consumed',2]]) {
+    const trace = withoutWitness ? [] : await witness(id);
+    checkResponse(await submit(endpoints[1],challenge,code),400);
+    const after = await snapshot(id);
+    assert.ok(isDeepStrictEqual(after.user,previous.user),'Failed replay changed User');
+    assert.ok(isDeepStrictEqual(after.challenges,previous.challenges),'Failed replay changed Challenge');
+    assert.ok(isDeepStrictEqual(after.sessions,previous.sessions),'Failed replay changed Session');
+    assert.equal(after.attempt.failCount,count);
+    assert.equal(after.attempt.lockedUntil,null);
+    if (!withoutWitness) checkRetryWrites((await witness(id)).slice(trace.length),400,{initialCount:count-1});
+    previous = after;
+  }
+  const {authenticator} = require('otplib');
+  const result = await callApi(endpoints[0],'/api/auth/totp/recovery/reissue','POST',
+    {code:authenticator.generate(credentials.totp)},credentials.live);
+  checkManagementCommit('reissue',result,previous,await snapshot(id),1n);
+  console.log(JSON.stringify({scenario:'migration-retained-auth',ids:'MFA-MIG-007',pass:true,witness:!withoutWitness}));
+}
+
 try {
   stage = 'target build';
   await stat(resolve(root, '.next/BUILD_ID'));
   const { PrismaClient } = require('@prisma/client');
   await mkdir(barriers);
-  stage = 'isolated db push';
-  const setup = spawnSync(process.execPath, [
-    resolve(root, 'node_modules/prisma/build/index.js'), 'db', 'push',
-    '--schema', 'prisma/schema.prisma', '--skip-generate',
-  ], { cwd: root, env, stdio: 'ignore', timeout: 120000 });
-  assert.equal(setup.status, 0, 'Isolated DB setup failed');
+  stage = migration ? 'isolated migration ' + migration : 'isolated db push';
+  let legacyCredentials;
+  if (migration) legacyCredentials = await setupMigratedDb(migration);
+  else {
+    const setup = spawnSync(process.execPath, [
+      resolve(root, 'node_modules/prisma/build/index.js'), 'db', 'push',
+      '--schema', 'prisma/schema.prisma', '--skip-generate',
+    ], { cwd: root, env, stdio: 'ignore', timeout: 120000 });
+    assert.equal(setup.status, 0, 'Isolated DB setup failed');
+  }
+  console.log(JSON.stringify({suite:'mfa-race',databaseMode:migration ?? 'db-push',witness:!withoutWitness,repeat}));
   db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
   stage = 'target schema';
   const columns = await db.$queryRawUnsafe('PRAGMA table_info("User")');
@@ -1529,6 +1659,10 @@ try {
   await writeFile(join(directory, '.mfa-test-db'), 'isolated-mfa-test-v1', {flag: 'wx', mode: 0o600});
   stage = 'server startup';
   const endpoints = [await startServer(await freePort()), await startServer(await freePort())];
+  if (legacyCredentials) {
+    stage = 'MFA-MIG-007 retained authentication';
+    await runMigratedAuth(endpoints,legacyCredentials);
+  }
   for (let iteration = 1; iteration <= repeat; iteration++) {
     for (const s of selected) {
       stage = s.name + '/' + iteration;

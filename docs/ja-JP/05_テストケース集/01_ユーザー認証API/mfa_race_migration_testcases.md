@@ -524,6 +524,45 @@ node apps/web/tests/run-mfa-migration-sqlite.mjs
 
 独立試験と実Prisma試験は別集計とし、実target migrationとCLIが整うまで実runnerの親IDを合格としない。005の実PrismaでのDDL/台帳境界、006の実release復旧・公開後の運用gateは残作業。
 
+### 4.5 MFA-MIG-007/008 移行済み認証・切替条件の先行テスト
+
+**007：実HTTP検証の接続**
+
+snapshot runnerの既存145件を保持し、`--migration=fresh`（空DBへ全migration）と `--migration=upgrade`（旧10件へfixture投入後、新migration）を追加する。いずれもrunner所有のDBへ actual Prisma migrate deploy/status、履歴SHA-256・台帳・target schema/整合性を確認し、upgradeは移行前後の全保持snapshotも比較する。従来のdb pushは開発用として残すが007の合格根拠にはしない。外部DB入力は不可、旧Client/旧serverと新serverの混在なし。
+
+upgradeでは旧schemaに合成M fixtureを投入し、移行前に合成TOTP秘密鍵を現行暗号形式で保存、既存SessionのtokenHashを合成token対応値に置換、独立の期限内Challengeを2件準備して保存する。移行後に通常HTTPで以下を1回実行し、続いて選択した既存RACEシナリオを実行する（`--repeat` はRACE側に適用）。
+
+| 副ケース | 期待 |
+|---|---|
+| 007-A | 移行前の有効SessionでGET /api/auth/me: 200・既存User、失効/期限切れSessionでuser:null。追加Cookieなし |
+| 007-B | 既存専用ロックUserの有効R要求: 429、完全状態不変・ロック延長なし |
+| 007-C | 移行前の残存Rを有効Challengeで使用: 200、Rのみ消費・g=0n・F=0、新Session/Device、旧Session・他Challenge維持 |
+| 007-D | 別ChallengeでR再使用、移行前消費済み旧Codeを使用: 各400 auth_failed、Cookieなし、F=1→2、追加消費・Session作成・Challenge claimなし |
+| 007-E | 移行前からの有効Sessionと本物の合成TOTPで通常reissue: 200、10件・DB hash一致、g=1n、Session/Challenge不変 |
+
+観測あり/なしの適用範囲は既存runner規則に従う。upgradeの固定fixtureは観測なしでも実行可能。対象build・新migration・Prismaが必要で、独立oracle合格のみでは実HTTP合格としない。
+
+**008：切替条件の独立判定**
+
+DB 19.8.1 / 共通定期削除7.1を根拠に、`mfa-cutover-oracle.mjs` で各段階の期待許可を比較する。これは試験用の証拠判定であり、実運用の権限や切替実行機構ではない。欠落・false・非booleanは未確認とする。各stageでは独立に取得した証拠を再検証し、stop確認後にprocess等が再開した場合も次段階へ進まない。
+
+| 副ID | 条件 | 期待 |
+|---|---|---|
+| 008-G01 | 事前検証/復旧リハーサル・監査/承認、旧新process/受付/worker/GC/管理/storage停止、要求終了、対象DB・旧release・領域等の確認、整合backupのいずれか未成立 | migration・公開・GC不可 |
+| 008-G02 | 事前条件成立、migration/status/schema/integrity/FK/保持データ/target Client/新releaseのみのいずれか未確認 | migrationは許可条件成立、公開・GC不可 |
+| 008-G03 | 公開条件成立、公開未確認または最終guard/共通GC/競合試験が未成立 | 公開条件成立、GC不可。全条件成立時のみGC許可 |
+
+実releaseの試験では停止確認、backup、migration、検証、公開の実際のイベントを記録し、旧process残存・未承認・整合失敗等では該当実行が発生しないことを確認する。公開後は旧backup自動復元禁止（006）。GC試験未成立でも認証releaseの公開条件とGC有効化条件は区別する。実運用環境の停止/復旧・公開制御・GC起動は未実装/未検証であり、008の親ID合格には含めない。
+
+```sh
+node --test --experimental-test-coverage --test-coverage-exclude='**/*.selftest.mjs' --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 apps/web/tests/mfa-cutover-oracle.selftest.mjs
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --migration=fresh --repeat=20
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --migration=upgrade --repeat=20
+node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --migration=upgrade --without-witness --repeat=20
+```
+
+008独立3/3 PASS。runner構文・145件一覧重複なし。対象build不在で実HTTPは事前条件未成立。007/008とも親ID合格保留。001〜008の先行テスト資材および残作業を整理済みで、全テスト合格や実DB移行承認を意味しない。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
