@@ -1,4 +1,4 @@
-/** MFA-MIG-001..003: actual Prisma migration verification on disposable DBs.
+/** MFA-MIG-001..004 and MIG-006 pre-publication DB rehearsal: actual Prisma migration verification on disposable DBs.
  * Run from repository root with Node 24 and installed web dependencies.
  * Never accepts a database URL, never calls db push/reset, never uses a live DB.
  * Target migration and target schema must already exist; this script creates
@@ -8,17 +8,17 @@ import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, backup } from 'node:sqlite';
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { assertPreserved, assertTarget, readMigrationState } from './mfa-migration-oracle.mjs';
+import { assertPreserved, assertTarget, readMigrationState, assertIdentical } from './mfa-migration-oracle.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const source = join(root, 'prisma');
 const fixtureDir = join(root, 'tests', 'fixtures');
 const prisma = join(root, 'node_modules', 'prisma', 'build', 'index.js');
-const ids = ['MFA-MIG-001','MFA-MIG-002','MFA-MIG-003'];
+const ids = ['MFA-MIG-001','MFA-MIG-002','MFA-MIG-003','MFA-MIG-004','MFA-MIG-006(pre-publication DB)'];
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 // Match the existing SQLite HTTP runner's absolute file URL convention.
 const dbUrl = database => 'file:' + database.replaceAll('\\', '/');
@@ -75,7 +75,7 @@ async function prepare(directory, schema, names) {
 }
 
 /** Verify the generated target Client sees BigInt on new and migrated users. */
-async function checkClient(directory, database, createFresh) {
+async function checkClient(directory, database, createFresh, expected = new Map()) {
   cli(directory, database, 'generate');
   const {PrismaClient} = await import(pathToFileURL(join(directory, 'client', 'index.js')).href);
   const client = new PrismaClient({datasources: {db: {url: dbUrl(database)}}});
@@ -85,9 +85,10 @@ async function checkClient(directory, database, createFresh) {
         select: {recoveryCodeGeneration: true}});
       assert.equal(user.recoveryCodeGeneration, 0n, 'Client default mismatch');
     }
-    const users = await client.user.findMany({select: {recoveryCodeGeneration: true}});
-    assert.ok(users.length > 0 && users.every(user => user.recoveryCodeGeneration === 0n),
+    const users = await client.user.findMany({select: {id: true, recoveryCodeGeneration: true}});
+    assert.ok(users.length > 0 && users.every(user => user.recoveryCodeGeneration === (expected.get(user.id) ?? 0n)),
       'Client generation type/default mismatch');
+    assert.ok([...expected.keys()].every(id => users.some(user => user.id === id)), 'Expected fixture user missing');
   } finally {
     await client.$disconnect();
   }
@@ -151,6 +152,12 @@ try {
     checkLedger(result, history);
     return result;
   });
+  // Preserve the fully populated old DB in a private SQLite-consistent backup.
+  const beforeFile = join(workspace, 'before.sqlite');
+  const oldSource = new DatabaseSync(upgradeDb);
+  try { await backup(oldSource, beforeFile); }
+  finally { oldSource.close(); }
+  inspect(beforeFile, db => assertIdentical(before, readMigrationState(db)));
   await cp(join(source, 'migrations', name), join(upgrade, 'migrations', name),
     {recursive: true, errorOnExist: true, force: false});
   cli(upgrade, upgradeDb, 'migrate', 'deploy');
@@ -169,6 +176,45 @@ try {
   assert.ok(isDeepStrictEqual(after.catalog, freshState.catalog) &&
     isDeepStrictEqual(after.tables, freshState.tables), 'Fresh and migrated schema differ');
   console.log(JSON.stringify({id: ids[2], pass: true}));
+
+  stage = 'MFA-MIG-004';
+  const rerunBaseline = inspect(upgradeDb, db => {
+    const result = db.prepare('UPDATE "User" SET recoveryCodeGeneration=7 WHERE id=?').run('mfa-r');
+    assert.equal(result.changes, 1, 'Generation fixture missing');
+    return readMigrationState(db);
+  });
+  cli(upgrade, upgradeDb, 'migrate', 'deploy');
+  cli(upgrade, upgradeDb, 'migrate', 'status');
+  inspect(upgradeDb, db => {
+    assertIdentical(rerunBaseline, readMigrationState(db));
+    assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+  });
+  await checkClient(upgrade, upgradeDb, false, new Map([['mfa-r', 7n]]));
+  console.log(JSON.stringify({id: ids[3], pass: true}));
+
+  stage = ids[4];
+  // Pre-publication fault rehearsal: restore to a new isolated location.
+  // Historical migration status and exact old schema/ledger/data must match
+  // before retrying the target. No running service or external release is used.
+  const restored = join(workspace, 'restored');
+  const restoredDb = join(restored, 'isolated.sqlite');
+  await prepare(restored, schema, history.map(entry => entry.name));
+  await cp(beforeFile, restoredDb, {force: false, errorOnExist: true});
+  cli(restored, restoredDb, 'migrate', 'status');
+  inspect(restoredDb, db => assertIdentical(before, readMigrationState(db)));
+  await cp(join(source, 'migrations', name), join(restored, 'migrations', name),
+    {recursive: true, errorOnExist: true, force: false});
+  cli(restored, restoredDb, 'migrate', 'deploy');
+  cli(restored, restoredDb, 'migrate', 'status');
+  inspect(restoredDb, db => {
+    assertTarget(db);
+    const result = readMigrationState(db);
+    checkLedger(result, manifest);
+    assertPreserved(before, result, {migration_name: name, checksum});
+  });
+  await checkClient(restored, restoredDb, false);
+  console.log(JSON.stringify({id: ids[4], pass: true, scope: 'DB only'}));
 } catch (error) {
   // Do not emit DB row contents, credentials, process stderr, or SQL parameters.
   console.error(JSON.stringify({pass: false, stage, prerequisite: stage === 'target migration prerequisites', kind: error?.name ?? 'Error', code: error?.code ?? null}));

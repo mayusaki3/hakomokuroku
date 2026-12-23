@@ -500,6 +500,30 @@ node apps/web/tests/run-mfa-migration-sqlite.mjs
 
 独立oracleは4/4 PASS（line/branch/function各100%、statement個別指標なし）。独立テストは実際の既存SQLをSQLiteへ直接適用し、合成DDLと合成台帳で判定器を検証したものであり、Prisma migrate deployの成功を意味しない。本番向け新migration/新schemaおよび依存CLIが未整備のため実runnerは事前条件未成立。MFA-MIG-001〜003親IDの合格は保留する。004〜008は後続の先行テスト対象。
 
+### 4.4 MFA-MIG-004〜006 再実行・中断・復旧の先行テスト
+
+- 004：002/003成立後に合成User `mfa-r` の世代を7nに設定し、全table・schema・台帳のsnapshotを取得。同一migration一式のmigrate deploy/statusを再実行して完全一致（行順は正規化）、integrity/FK、生成Clientの7n・他Userの0nを確認する。世代以外の業務データや認証状態も比較する。独立判定テスト004-O05では行順変更を許容し、世代リセット・台帳改変・index削除・table欠落を拒否する。
+- 005：`check-mfa-migration-recovery.mjs` と `mfa-migration-interruption-worker.mjs` は旧10件の実SQLと合成台帳・fixtureを各試行の新規隔離DBに投入し、DELETE/WAL×明示SQLエラー/実子process kill×4境界（世代列追加後、旧各table DROP後、DDL COMMIT直後かつ台帳更新前）で計16副試行。IPCによる境界到達を確認し、所有childのみ停止する。三つの未COMMIT境界は完全rollback、COMMIT後は新schema・旧台帳の不整合を検出して公開不可とする。両者とも移行前SQLite整合backupを別DBに復元し、全snapshot一致の後に合成DDL/台帳で002/003相当判定を再実行する。これは独立SQLite試験で、実Prismaのmigration台帳境界・対象SQLの故障注入ではない。
+- 006-I02：WALにcommitした未checkpoint更新を別readerの読取りtransactionとcheckpoint進行値で確認。SQLite online backupでDBを保存し、合成release/config/storageを別途保存する。公開前故障を模擬して別の隔離先に復元し、WAL更新を含め完全一致・整合性を確認、合成DDLで移行再実施する。runnerには実targetの適用前DBをonline backupし、別の旧migration stagingへ復元してstatus・snapshot一致、target再適用・Client検査を行うDB限定の006部分も追加した。
+- 006-I03：公開済みを模擬してR消費、Challenge使用、Session失効、失敗加算、Business更新を合成commitし、現時点のDBを保存する。移行前backupは読取り比較のみで巻き戻さない。現時点を保全した別DBの完全一致と既知の変更を確認する。実APIや実release起動、運用gate・全体復元権限制御は未検証（007/008と実release検証で扱う）。この試験は本番のbackup/restoreツールや自動rollbackを実装するものではない。
+- 隔離ファイルはweb配下のrunner所有一時dirにのみ作成し、各試行完了後に削除する。実DBのpath/URLを受け付けない。独立fixtureのSQLite online backupは実DBのmigration前バックアップ手順を置換しない。
+
+| 独立副ID | 内容 |
+|---|---|
+| MFA-MIG-004-O05 | 世代7nと全台帳・全schema・全行の不変比較 |
+| MFA-MIG-005-I01 | 16の実SQLite中断境界、rollback/台帳不整合、移行前復元と再適用 |
+| MFA-MIG-006-I02 | WAL未checkpoint確定変更を含むDBおよび合成資材復元 |
+| MFA-MIG-006-I03 | 公開後の現時点保全、旧backupとの差分、前方復旧の合成検証 |
+
+```sh
+node --test --experimental-test-coverage --test-coverage-exclude='**/*.selftest.mjs' --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 apps/web/tests/mfa-migration-oracle.selftest.mjs
+node --test apps/web/tests/check-mfa-migration-recovery.mjs
+node apps/web/tests/run-mfa-migration-sqlite.mjs --list
+node apps/web/tests/run-mfa-migration-sqlite.mjs
+```
+
+独立試験と実Prisma試験は別集計とし、実target migrationとCLIが整うまで実runnerの親IDを合格としない。005の実PrismaでのDDL/台帳境界、006の実release復旧・公開後の運用gateは残作業。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

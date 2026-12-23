@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readMigrationState, assertTarget, assertPreserved } from './mfa-migration-oracle.mjs';
+import { readMigrationState, assertTarget, assertPreserved, assertIdentical } from './mfa-migration-oracle.mjs';
 
 const root = fileURLToPath(new URL('../prisma/migrations/', import.meta.url));
 const fixture = readFileSync(new URL('./fixtures/mfa-migration-fixture.sql', import.meta.url), 'utf8');
@@ -110,4 +110,28 @@ test('MFA-MIG-003-O04: SQLite storage classes and duplicate rows are preserved',
   assertPreserved(before, readMigrationState(db), target);
   db.exec('UPDATE "oracle_types" SET value=1 WHERE typeof(value)=\'real\'');
   assert.throws(() => assertPreserved(before, readMigrationState(db), target));
+});
+
+test('MFA-MIG-004-O05: rerun comparison retains nonzero generation and original ledger', t => {
+  const db = oldDb(t);
+  simulatedTarget(db);
+  db.exec('UPDATE "User" SET recoveryCodeGeneration=7 WHERE id=\'mfa-r\'');
+  const before = readMigrationState(db);
+  // Different row order is not a difference; duplicates remain significant.
+  const reordered = structuredClone(before);
+  for (const name of Object.keys(reordered.data)) reordered.data[name].reverse();
+  assertIdentical(before, reordered);
+  for (const sql of [
+    'UPDATE "User" SET recoveryCodeGeneration=0 WHERE id=\'mfa-r\'',
+    'UPDATE "_prisma_migrations" SET finished_at=\'changed\'',
+    'DROP INDEX "AuthSession_expiresAt_idx"',
+  ]) {
+    db.exec('SAVEPOINT negative');
+    db.exec(sql);
+    assert.throws(() => assertIdentical(before, readMigrationState(db)));
+    db.exec('ROLLBACK TO negative; RELEASE negative');
+  }
+  const missing = structuredClone(before);
+  delete missing.data.User;
+  assert.throws(() => assertIdentical(before, missing));
 });

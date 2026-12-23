@@ -1459,3 +1459,11 @@ URLは格納しない。
 - `run-mfa-migration-sqlite.mjs` を追加。Node 24 node:sqliteとローカルPrisma CLIを使用し、所有一時DBのみfresh/upgradeへmigrate deploy/status、target Client generate/BigInt確認。既存10件+新1件を必要とし、本番向けSQLは作成しない。詳細仕様4.3と競合計画更新。
 - 実測：新規独立oracle4/4、Node全25/25 PASS（helper7ファイルline/branch/function各100%、statement個別指標なし）、Python観測5/5・競合2/2 PASS。runner構文・001〜003一覧PASS、実runnerは新migration不在の事前条件で停止。Prisma CLI/deploy/status/generate/実台帳/新DB migrationは未実測、親ID合格なし。独立oracleの合成DDL/台帳は本番実装ではない。
 - 次工程：MFA-MIG-004（再実行・世代保持）および005/006（途中失敗・復旧）の先行テスト整備。その後007/008、残存安全/GC条件へ進む。本番schema/migration/route・実DB・GC変更なし。HLDocS validator未実施。GC-R01継続中。
+
+### 21.37 MFA-MIG-004〜006 再実行・中断・復旧先行テスト（2026-12-24）
+
+- develop `89cfa2e23279cf2c03b91c4226cc8d8f7a58aec4` の詳細テスト仕様、DB 19.8.1、runner、oracle、fixture/manifestを参照。変更対象のGit blob SHA一致確認。
+- 004-O05を先行作成し未実装exportの失敗確認後、oracleへ全状態不変比較を追加。実runnerは世代7nを設定しdeploy/status再実行・全snapshot/Client検証、006は移行前SQLite online backupを別stagingへ復元して旧status・snapshot・再適用検証するDB限定経路を追加。
+- 独立SQLite中断試験005-I01（DELETE/WAL×SQL故障/子process kill×4境界=16副試行）、006-I02（未checkpoint WAL確定変更+合成release/config/storage復元）、006-I03（公開後確定変更・現時点保全と旧backupの危険差分）を追加。合成DDL/台帳・操作であり実Prisma/実認証/実releaseの故障・復旧ではない。外部DB入力なし、所有一時dir/子processのみ。詳細仕様4.4、競合計画に反映。
+- 実測：Node新規oracle1件、累計26/26 PASS（helper7ファイルline/branch/function各100%、statement個別指標なし）、独立SQLite中断/復旧19/19 PASS（16副試行と親1、復旧2）、Python観測5/5・競合2/2 PASS。実runner構文・一覧PASS、新migration不在で事前条件未成立。実Prisma再実行/台帳故障境界/復元・実release停止再開/運用gateは未検証。親IDの合格ではない。
+- 次工程：MFA-MIG-007（移行後認証）/008（切替gate）先行テスト。その後実targetに接続する。実DB、schema/migration/route、GC変更なし。HLDocS validator未実施。GC-R01継続中。

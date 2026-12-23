@@ -123,3 +123,17 @@ export function assertPreserved(before, after, target) {
   equal(canonical(after.data[ledger].filter(item => item.migration_name !== target.migration_name)),
     canonical(before.data[ledger]), 'Historical ledger changed');
 }
+
+/**
+ * Require complete schema, ledger and typed-row equality across rerun/restore.
+ * Unlike assertPreserved this permits no migration delta or generation reset.
+ * @param {object} before Snapshot of a runner-owned synthetic DB.
+ * @param {object} after Independently read snapshot.
+ */
+export function assertIdentical(before, after) {
+  equal(after.catalog, before.catalog, 'Catalog changed');
+  equal(after.tables, before.tables, 'Table metadata changed');
+  equal(Object.keys(after.data).sort(), Object.keys(before.data).sort(), 'Data table set changed');
+  for (const name of Object.keys(before.data))
+    equal(canonical(after.data[name]), canonical(before.data[name]), 'Rows changed: ' + name);
+}
