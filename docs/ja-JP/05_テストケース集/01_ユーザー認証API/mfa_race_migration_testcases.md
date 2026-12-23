@@ -478,6 +478,28 @@ node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --scenario=device-bi
 | MFA-MIG-007 | 移行済みDBの認証動作 | M fixtureのロックなしUserで移行前残存Rを1回使用→再使用、新規有効Challengeで移行前消費済み旧Codeも送信。別ロックUser、既存Session、新規再発行を試験。fresh/migrated両DBでRACEの適用可能な全ケースを実行。 | R初回200、再使用400、旧Code再使用400（各前段ガード正常、Fは1→2）、既存ロック中429・延長なし、既存有効Sessionの通常認証維持、再発行200/g=1。新方式回帰で全PASS（明示未実装経路は別記）。 |
 | MFA-MIG-008 | 一括切替の運用gate | 隔離release環境で受付/worker/GC/管理書込みを停止し全処理終了を確認、バックアップ→migration→新release読取り検証。別試行で旧process残存、監査条件未確認、整合検査失敗、GC検証未成立を個々に模擬。 | 旧新同時稼働なし。前提不成立ならmigration/公開を適切な段階で禁止、保持要件・実施承認未確認なら実DB適用禁止。公開再開後もGCは独立gateを満たすまで無効。正常経路のみ公開可。 |
 
+### 4.3 MFA-MIG-001〜003 独立判定・Prisma実行runner（先行テストコード）
+
+- `fixtures/mfa-migration-history.json` に既存10件のmigration名とGitHubの現行SQLのSHA-256を固定する。既存履歴を改変しない（.gitattributesでmigration SQLはLF固定）。実行対象はその10件に続く新規migration 1件。別の履歴・追加件数は事前条件未成立とし、勝手に範囲を拡張しない。
+- `fixtures/mfa-migration-fixture.sql` は旧schemaの全22アプリケーションtable（廃止対象2件を含む）に合成データを投入する。9 User、F=0〜5・期限切れ/未来L・行なし、Challengeのused/expiry組合せ、Session/Device、旧履歴、業務・同期・画像参照の代表データを保持する。JSON、NULL、日時、2^53超の整数も含む。TOTP暗号値は保持試験用の合成文字列で、実認証fixtureではない。MIG-007では実認証を別途成立させる。
+- `mfa-migration-oracle.mjs` はNode 24のnode:sqliteによる独立SQLite接続でsqlite_schema（rootpage除外）、table_xinfo、index_list/index_xinfo、foreign_key_list、全table行、sqlite_sequence、migration ledgerを取得する。整数をBigInt、BLOBをbyte列、他の値を型付きとして扱い、行順を正規化して重複を含む全行を比較。User世代列追加・旧2tableとその従属index/sequence・対象migration成功台帳の1行追加のみ許容する。その他のSQL定義変更（同等のDDL書換えも含む）は保守的にNGとし、意図した差分なら別途レビューする。integrity_checkとforeign_key_check、世代列のBIGINT/NOT NULL/default 0、全Userの初期0n、観測artifactなしを検査。
+- `run-mfa-migration-sqlite.mjs` はnode_modulesの既存Prisma CLIを、runner所有の一時ディレクトリ内のschema/migrations、絶対file URLの隔離DBで起動する。fresh DBは全migrationでdeploy/status、新Client generateと新規Userのdefault 0nを確認。upgrade DBは旧10件のみdeploy/status→SQLiteのfixture投入・snapshot→新migration追加・deploy/status→snapshot検証と新Client読取り。両DBのschema一致も確認する。Clientは一時出力先へ生成し、旧Clientとの混在起動なし。db push/reset・実DB URL入力は不可。実行失敗時に生データ・CLI出力を表示せず、所有する一時ディレクトリだけ削除する。
+
+| 独立副ID | 判定内容 |
+|---|---|
+| MFA-MIG-002-O01 | 既存10件の実SQLと全tableの合成fixtureを使用。合成DDL差分後の保持、DB default 0nを受入 |
+| MFA-MIG-001-O02 | 型/NULL/default不正、世代列なし、初期非0、旧table/観測artifact残存を拒否 |
+| MFA-MIG-003-O03 | データ欠落/改変、index/table/参照不整合、sequence/既存台帳/新規台帳の異常を拒否 |
+| MFA-MIG-003-O04 | SQLiteの整数・実数・文字列・NULL・BLOB、重複行を型保持で識別 |
+
+```sh
+node --test --experimental-test-coverage --test-coverage-exclude='**/*.selftest.mjs' --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 apps/web/tests/mfa-migration-oracle.selftest.mjs
+node apps/web/tests/run-mfa-migration-sqlite.mjs --list
+node apps/web/tests/run-mfa-migration-sqlite.mjs
+```
+
+独立oracleは4/4 PASS（line/branch/function各100%、statement個別指標なし）。独立テストは実際の既存SQLをSQLiteへ直接適用し、合成DDLと合成台帳で判定器を検証したものであり、Prisma migrate deployの成功を意味しない。本番向け新migration/新schemaおよび依存CLIが未整備のため実runnerは事前条件未成立。MFA-MIG-001〜003親IDの合格は保留する。004〜008は後続の先行テスト対象。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

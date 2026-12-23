@@ -1451,3 +1451,11 @@ URLは格納しない。
 - runnerに027/028安全gate6件、入力異常5件、端末bind失敗1件（全145件）。通常起動を別processで試験、観測なし実行対象を拡張。端末bind失敗はrunner所有DB限定の対象User scoped temporary triggerで更新0件を再現し、本番hookは追加しない。認証成功確定と端末bind失敗を区別し、新Session失効、R消費、Fリセット、追加加算なしを確認する構成。正規secretで不正制御IDの場合の500は先行テスト上のfail-closed期待。詳細仕様3.12と競合計画に記録。
 - 実測：新規oracle2/2、Node全21/21 PASS（対象helper6ファイルline/branch/function各100%、テストファイル除外・statement個別指標なし）、Python観測5/5・実SQLite競合2/2 PASS。runner構文・145件一覧重複なし。通常起動HTTPは .next/BUILD_ID 不在で事前条件未成立。新規HTTP12件、実routeの通常gate・Cookie/端末関連付け、non-loopback、reissue fixture gate、ログ非露出等は未実測。親ID合格ではない。
 - 次工程：MFA-MIG-001〜008の移行先行テスト整備。027/028残存安全条件の実装・検証及び実HTTP/GC接続は後続。本番schema/migration/route・実DB・GC変更なし。HLDocS validator未実施。GC-R01継続中。
+
+### 21.36 MFA-MIG-001〜003 移行保持oracle・実Prisma runner先行整備（2026-12-23）
+
+- develop `d4b2ec03c38dd941d398a663de6871aa6d5bc731` の詳細テスト仕様、競合計画、schema、package.json、既存10 migrationと.gitattributesを参照。10 SQLのローカルGit blob SHAがGitHubと一致。履歴のSHA-256をfixture manifestへ固定。
+- `mfa-migration-oracle.selftest.mjs` を先行作成しhelper未存在の失敗確認後、`mfa-migration-oracle.mjs` を追加。旧22 application table全件・9合成Userのfixture、型付き全行/DDL/索引/FK/sequence/台帳の比較、世代BIGINT/default 0n、integrity/FK検査を整備。許容外のDDL（同等書換えも含む）は安全側NG。実認証用秘密鍵ではなく保持検証用の合成値。
+- `run-mfa-migration-sqlite.mjs` を追加。Node 24 node:sqliteとローカルPrisma CLIを使用し、所有一時DBのみfresh/upgradeへmigrate deploy/status、target Client generate/BigInt確認。既存10件+新1件を必要とし、本番向けSQLは作成しない。詳細仕様4.3と競合計画更新。
+- 実測：新規独立oracle4/4、Node全25/25 PASS（helper7ファイルline/branch/function各100%、statement個別指標なし）、Python観測5/5・競合2/2 PASS。runner構文・001〜003一覧PASS、実runnerは新migration不在の事前条件で停止。Prisma CLI/deploy/status/generate/実台帳/新DB migrationは未実測、親ID合格なし。独立oracleの合成DDL/台帳は本番実装ではない。
+- 次工程：MFA-MIG-004（再実行・世代保持）および005/006（途中失敗・復旧）の先行テスト整備。その後007/008、残存安全/GC条件へ進む。本番schema/migration/route・実DB・GC変更なし。HLDocS validator未実施。GC-R01継続中。

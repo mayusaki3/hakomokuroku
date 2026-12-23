@@ -1,0 +1,42 @@
+[
+  {
+    "name": "20261005092527_init_v0_8",
+    "checksum": "d2b8c2d2c3f2c2c7dde8ce5de31bb0719757144d80e1bae8eb9115c886664eb8"
+  },
+  {
+    "name": "20261008172500_add_auth_session",
+    "checksum": "de913e8077f7b6003790b5d370e87b18b39f9294d849cb9d0e1e1fb2505101dc"
+  },
+  {
+    "name": "20261009130000_link_auth_session_device",
+    "checksum": "fdba201185e9733c1630d6e34abd21554e11ca972b9c42dcacf05ad0fb42bfb1"
+  },
+  {
+    "name": "20261011232000_add_device_credential_hash",
+    "checksum": "5bb2db20e86096752b3eba439f6e549f91c341b432e8a565cc64e2b694f5e095"
+  },
+  {
+    "name": "20261014100000_add_mfa_login_attempt",
+    "checksum": "90fafc1bbca19aadc09306f52b4ca42673bc924d2f758a1177bb2aec8bc3f7e0"
+  },
+  {
+    "name": "20261018041030_add_mfa_auth_events",
+    "checksum": "0b7d30ff487f67011c88cd577b69f8e417c445dbb5a3765ce8351e376ef6e70f"
+  },
+  {
+    "name": "20261020231000_item_box_optional",
+    "checksum": "63da8354a1e30122556e8e64a608ff60898588bf20f1238318b560b77688904d"
+  },
+  {
+    "name": "20261022160000_sync_history_boundary",
+    "checksum": "6f67fe31f1d11e243b31e22145a03394dc6d604f51c320f9c26022aacf902308"
+  },
+  {
+    "name": "20261024003000_sync_push_receipts",
+    "checksum": "631965fcd5ffea5c327e9e8ae06375a8f19eaa63c07b8a19871a7722fd6a9f26"
+  },
+  {
+    "name": "20261025055330",
+    "checksum": "1ca13575447226d5ddc7ecf73bd4221cd8afa258f0b1aa5b2049a00727c03a8c"
+  }
+]
