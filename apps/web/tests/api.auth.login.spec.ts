@@ -59,7 +59,7 @@ const prismaMock = vi.hoisted(() => {
   return {
     __state: { users, reset },
     prisma: {
-      mfaLoginAttempt: { findUnique: vi.fn(async () => null) },
+      mfaLoginAttempt: { findUnique: vi.fn(async (): Promise<{ lockedUntil: Date | null } | null> => null) },
       loginChallenge: { create: vi.fn(async () => ({ id: "C1" })) },
       authSession: { create: vi.fn(async () => ({ id: "S1" })) },
       user: {
@@ -158,5 +158,39 @@ describe("POST /api/auth/login", () => {
 
     const res = await POST(makeJsonRequest({ userId: "U1", password: "P@ssw0rd" }) as any);
     expect(res.status).toBe(401);
+  });
+
+  it("MFA-RACE-004-P01: dedicated MFA lock excludes password login until exact expiry", async () => {
+    const { POST } = await import("../src/app/api/auth/login/route");
+    const user = prismaMock.__state.users.get("U1")!;
+    user.totpEnabled = true;
+    const deadline = new Date("2026-12-25T00:15:00.000Z");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      for (const offset of [-1, 0, 1]) {
+        const now = new Date(deadline.getTime() + offset);
+        vi.setSystemTime(now);
+        prismaMock.prisma.mfaLoginAttempt.findUnique.mockResolvedValueOnce({ lockedUntil: deadline });
+        prismaMock.prisma.loginChallenge.create.mockClear();
+        const response = await POST(makeJsonRequest({ userId: "U1", password: "P@ssw0rd" }));
+        expect(response.headers.get("set-cookie")).toBeNull();
+        if (offset < 0) {
+          expect(response.status).toBe(429);
+          expect(await readJson(response)).toEqual({ ok: false, error: "too_many_attempts" });
+          expect(prismaMock.prisma.loginChallenge.create).not.toHaveBeenCalled();
+        } else {
+          expect(response.status).toBe(200);
+          expect(await readJson(response)).toEqual({ ok: true, mfaRequired: true, challengeId: "C1" });
+          expect(prismaMock.prisma.loginChallenge.create).toHaveBeenCalledTimes(1);
+          expect(prismaMock.prisma.loginChallenge.create).toHaveBeenCalledWith({
+            data: { userId: user.id, expiresAt: new Date(now.getTime() + 5 * 60 * 1000) },
+          });
+        }
+        expect(prismaMock.prisma.authSession.create).not.toHaveBeenCalled();
+        expect(prismaMock.prisma.user.update).not.toHaveBeenCalled();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

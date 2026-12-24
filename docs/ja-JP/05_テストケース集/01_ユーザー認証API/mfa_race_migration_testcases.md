@@ -563,6 +563,19 @@ node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --migration=upgrade 
 
 008独立3/3 PASS。runner構文・145件一覧重複なし。対象build不在で実HTTPは事前条件未成立。007/008とも親ID合格保留。001〜008の先行テスト資材および残作業を整理済みで、全テスト合格や実DB移行承認を意味しない。
 
+### 4.6 実装接続前の静的schema・残存回帰テスト
+
+| 副ID | 先行テスト | 期待 |
+|---|---|---|
+| MFA-MIG-001-S01 | `mfa-event-schema.spec.ts` | User発行世代は必須BigInt/default 0、専用indexなし |
+| MFA-MIG-001-S02 | 同上 | 現行schemaに旧イベントtable/relation・観測artifactなし |
+| MFA-MIG-001-S03 | 同上 | 既存専用MFAカウンターとUser登録用カウンター分離を維持 |
+| MFA-MIG-003-S04 | 同上 | 旧10 migrationのSQL SHA-256一致 |
+| MFA-MIG-003-S05 | 同上 | 旧10件の直後に新migration 1件のみ |
+| MFA-RACE-004-P01 | `api.auth.login.spec.ts` | password正当・MFA有効Userで専用ロック期限−1msの429、期限一致/+1msのMFA Challenge発行。Cookieなし、Session/lastLoginAt更新なし |
+
+旧schema契約テストは目標契約へ置換し、旧方式の証跡はGit履歴に維持する。2026-12-25時点で対象schema/新migrationが未実装なのでS01/S02/S05は意図的RED、S03/S04はPASS。Vitest依存未導入の作業環境では同じassertをNode 24の一時test登録変換で確認した（本来のVitest実行ではない）。P01はVitestで後続実行する。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

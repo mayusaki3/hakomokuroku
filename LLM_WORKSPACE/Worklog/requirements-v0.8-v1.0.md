@@ -1475,3 +1475,11 @@ URLは格納しない。
 - 008-G01〜G03単体を先行作成しhelper未存在で失敗確認後、`mfa-cutover-oracle.mjs` を追加。事前停止・監査承認・backup、migration後の整合/新release限定、公開と独立GC条件を比較。証拠判定のみで実運用制御コードではない。詳細仕様4.5/競合計画反映。
 - 実測：新規oracle3/3、Node累計29/29 PASS（helper8ファイルline/branch/function各100%、statement個別指標なし）、Python観測5/5・競合2/2、SQLite中断/復旧19/19 PASS。runner構文・145一覧PASS。実HTTPは .next/BUILD_ID 不在で事前条件未成立。実target migration/全RACE両DB/実公開gateは未検証。007/008親ID合格ではない。
 - MFA-MIG-001〜008の先行資材・未検証条件を整備。次工程：残存先行試験（実GC接続・安全gate/ログ・route単体等）の棚卸しと設計確定範囲の確認後、本番実装工程へ。実DB、schema/migration/route、GC変更なし。HLDocS validator未実施。GC-R01継続中。
+
+### 21.39 GC-R01 実装接続前棚卸し・schema/password回帰先行テスト（2026-12-25）
+
+- develop `b51e1732119687c5e39ff175f0e7c5f96e648cda` を確認。21.38のrunner/cutover oracle/selftestのローカルGit blob SHAとGitHub一致。正本API 7.1〜7.6、DB 19.8/19.8.1、共通GC 7.1、現行login/totp・verify/reissue/disable・バリア、旧依存テストと移行仕様を照合。
+- 旧 `mfa-event-schema.spec.ts` を目標schema契約S01〜S05へ置換（旧証跡はGit履歴に維持）。現行schemaのGit blob SHA一致を確認後、Vitest未導入のため一時Node test登録変換で同一assertを実行。期待通りS03/S04 PASS、S01/S02/S05 RED（世代列/旧table廃止/新migration未実装）。Vitest本体は未実行。password専用ロック−1/0/+1msの004-P01を既存APIテストへ追加、実行は後続。
+- 実装の残作業をI1（schema/単一migration+認証/世代更新/関連単体）、I2（隔離test hook+旧runner置換・実HTTP）、I3（実GC・期限競合）、I4（実Prisma故障・実release復旧/切替）に整理。競合計画・詳細仕様4.6へ反映。新旧schema/認証処理の中間非互換状態を公開しない。追加の一般的oracle検討は打ち切り、確定した仕様を実装接続する。依存する実GC/運用条件は後続に残す。
+- 既存Node独立29/29再実行PASS（helper8ファイルline/branch/function各100%、statement個別指標なし）、既存145シナリオ一覧重複なし。
+- 次工程：I1として実装を開始する。実際のGC有効化/本番DB移行は独立gateと明示承認まで不可。現行本番schema/migration/route・実DB・GC変更なし。HLDocS validator未実施。
