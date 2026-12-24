@@ -1498,5 +1498,5 @@ URLは格納しない。
 
 - develop `286ed2c8420d50d5d8300154307bb777cf1fe0c2` と最新テスト6件・競合計画・詳細テスト仕様・WorklogのGit blob SHA一致。実依存・pnpm store不在、npm registryの名前解決不可、当該commitのpush workflow実行なしを確認。
 - Device失敗回帰に廃止済みeventのassertが1件残っていたため、現行専用カウンターの一回のupsertと他更新/Cookieなしのassertへ修正（023-D01）。Device/Sessionの未使用旧event mockを除去。
-- 009-U04同一hash・異世代の非加算競合、024-U04 MAX通常消費、024-U05〜U12 verify/reissue/disable（2factor）MAX-1/MAX各境界の番号付きVitest計9件を追加。成功時BigInt更新/失敗時更新なしを確認する構成。詳細仕様4.8、競合計画更新。実DB rollbackやHTTP競合を代替しない。
-- 実測：変更TS6ファイルのNode type stripping後構文PASS、独立Node 33/33 PASS。追加9件・修正Device等の実Vitest、100%単体coverage、Prisma generate/実migration、型検査/buildは未実行。前回と同じ未成立gate。依存があるローカルcheckoutで明示選択の実単体→隔離SQLite API/実migrationへ進む。I2開始・本番実DB移行・GC有効化なし。HLDocS validator未実施。
+- 009-U04同一hash・異世代の非加算競合、024-U04 MAX通常消費、024-U05〜U12 verify/reissue/disable（2factor）MAX-1/MAX各境界の番号付きVitest計10件を追加。成功時BigInt更新/失敗時更新なしを確認する構成。詳細仕様4.8、競合計画更新。実DB rollbackやHTTP競合を代替しない。
+- 実測：変更TS6ファイルのNode type stripping後構文PASS、独立Node 33/33 PASS。追加10件・修正Device等の実Vitest、100%単体coverage、Prisma generate/実migration、型検査/buildは未実行。前回と同じ未成立gate。依存があるローカルcheckoutで明示選択の実単体→隔離SQLite API/実migrationへ進む。I2開始・本番実DB移行・GC有効化なし。HLDocS validator未実施。

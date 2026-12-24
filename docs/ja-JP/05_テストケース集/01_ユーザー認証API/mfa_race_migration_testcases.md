@@ -598,7 +598,7 @@ S01〜S05は実装後に同一assertのNode登録変換で5/5 PASS。U01〜U03�
 | MFA-RACE-024-U07/U08 | `api.auth.totp.recovery.reissue.spec.ts` | MAX-1→MAXの再発行200、MAXの500・Code返却/更新なし |
 | MFA-RACE-024-U09〜U12 | `api.auth.totp.disable.spec.ts` | TOTP/Recovery Code各でMAX-1→MAXの204空body、MAXの500空body・更新なし |
 
-9件追加、既存Device失敗1件のassert更新。Session/Deviceの旧event mock残骸を除去。モックで受付・最終状態または更新引数を確認する単体試験であり、実DB rollbackや並列順序、I2の制御gateの証拠にはならない。2026-12-25現在、6変更テストファイルの型除去後構文確認と独立Node 33/33のみ実測、Vitest/型検査/実依存は未実行。I1の合格保留。
+10件追加、既存Device失敗1件のassert更新。Session/Deviceの旧event mock残骸を除去。モックで受付・最終状態または更新引数を確認する単体試験であり、実DB rollbackや並列順序、I2の制御gateの証拠にはならない。2026-12-25現在、6変更テストファイルの型除去後構文確認と独立Node 33/33のみ実測、Vitest/型検査/実依存は未実行。I1の合格保留。
 
 ## 5. 実行・記録・合格条件
 
