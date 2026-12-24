@@ -135,3 +135,17 @@ test('MFA-MIG-004-O05: rerun comparison retains nonzero generation and original 
   delete missing.data.User;
   assert.throws(() => assertIdentical(before, missing));
 });
+
+test('MFA-MIG-002-O06: actual target SQL preserves the seeded historical database', t => {
+  const db = oldDb(t);
+  const before = readMigrationState(db);
+  const name = '20261225000000_mfa_recovery_generation';
+  const sql = readFileSync(join(root, name, 'migration.sql'));
+  const migration = { migration_name: name, checksum: createHash('sha256').update(sql).digest('hex') };
+  db.exec(sql.toString('utf8'));
+  // Simulated ledger solely for the oracle: Prisma deploy/status is separately gated.
+  db.prepare('INSERT INTO "_prisma_migrations" VALUES (?,?,?, ?,NULL,1)')
+    .run('actual-sql-target', name, migration.checksum, 'new-finished');
+  assertTarget(db);
+  assertPreserved(before, readMigrationState(db), migration);
+});

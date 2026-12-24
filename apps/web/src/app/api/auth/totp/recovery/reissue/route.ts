@@ -4,7 +4,8 @@ export const runtime = 'nodejs';
 import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 
-import { prisma } from '@/server/prisma';
+import { mfaWriteTransaction } from '@/server/mfa-write-transaction';
+import { nextGeneration } from '@/server/mfa-login-policy';
 import { requireUserId } from '@/server/auth';
 import { verifyTotpCode } from '@/server/totp';
 import { sha256hex } from '@/server/crypto';
@@ -83,45 +84,51 @@ export async function POST(req: Request) {
 
   // 4) ユーザー取得 + 状態チェック
   try {
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        id: true,
-        totpEnabled: true,
-        totpSecretEnc: true,
-        recoveryCodes: true,
-        totpFailCount: true,
-        lockUntil: true,
-      },
+    const verifiedCode = code;
+    return await mfaWriteTransaction(async tx => {
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          totpEnabled: true,
+          totpSecretEnc: true,
+          recoveryCodes: true,
+          recoveryCodeGeneration: true,
+          totpFailCount: true,
+          lockUntil: true,
+        },
+      });
+
+      if (!user) {
+        return NextResponse.json({ ok: false, error: 'not_found' }, { status: 404 });
+      }
+
+      // TOTP 未有効 / 秘密鍵なし（pendingのみ等）→ conflict
+      if (!user.totpEnabled || !user.totpSecretEnc) {
+        return NextResponse.json({ ok: false, error: 'conflict' }, { status: 409 });
+      }
+
+      // 5) TOTP 検証（失敗理由は秘匿 → auth_failed）
+      const verified = await verifyTotpCode(user, verifiedCode);
+      if (!verified) {
+        return NextResponse.json({ ok: false, error: 'auth_failed' }, { status: 400 });
+      }
+
+      // 6) 新規 recoveryCodes 発行（平文10件返却、DBはハッシュ保存）
+      const plainCodes = generatePlainRecoveryCodes(10);
+      if (new Set(plainCodes).size !== 10) throw new Error('MFA_CODE_GENERATION_FAILED');
+      const hashedCodes = plainCodes.map((c) => sha256hex(c));
+
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          recoveryCodeGeneration: nextGeneration(user.recoveryCodeGeneration),
+          recoveryCodes: hashedCodes, // 旧セットを置換＝全失効
+        },
+      });
+
+      return NextResponse.json({ ok: true, recoveryCodes: plainCodes }, { status: 200 });
     });
-
-    if (!user) {
-      return NextResponse.json({ ok: false, error: 'not_found' }, { status: 404 });
-    }
-
-    // TOTP 未有効 / 秘密鍵なし（pendingのみ等）→ conflict
-    if (!user.totpEnabled || !user.totpSecretEnc) {
-      return NextResponse.json({ ok: false, error: 'conflict' }, { status: 409 });
-    }
-
-    // 5) TOTP 検証（失敗理由は秘匿 → auth_failed）
-    const verified = await verifyTotpCode(user as any, code);
-    if (!verified) {
-      return NextResponse.json({ ok: false, error: 'auth_failed' }, { status: 400 });
-    }
-
-    // 6) 新規 recoveryCodes 発行（平文10件返却、DBはハッシュ保存）
-    const plainCodes = generatePlainRecoveryCodes(10);
-    const hashedCodes = plainCodes.map((c) => sha256hex(c));
-
-    await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        recoveryCodes: hashedCodes, // 旧セットを置換＝全失効
-      },
-    });
-
-    return NextResponse.json({ ok: true, recoveryCodes: plainCodes }, { status: 200 });
   } catch {
     return NextResponse.json({ ok: false, error: 'internal_error' }, { status: 500 });
   }

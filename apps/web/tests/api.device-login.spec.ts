@@ -11,8 +11,6 @@ vi.mock('@/server/prisma', () => ({
     user: { findUnique: mocks.user, update: mocks.userUpdate },
     loginChallenge: { create: mocks.challengeCreate, findUnique: mocks.challengeFind },
     mfaLoginAttempt: { findUnique: mocks.mfaFind },
-    mfaAuthEvent: { create: mocks.authEventCreate },
-    mfaRecoveryRedemption: { findUnique: mocks.recoveryFind },
     $transaction: mocks.transaction,
   },
 }));
@@ -46,10 +44,7 @@ const challenge = { id: 'challenge', userId: user.id, used: false, expiresAt: ne
 describe('Login API device registration', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    mocks.authEventCreate.mockResolvedValue({ id: 1 });
-    mocks.authEventTxCreate.mockResolvedValue({ id: 2 });
     mocks.mfaUpdateMany.mockResolvedValue({ count: 1 });
-    mocks.recoveryFind.mockResolvedValue(null);
     mocks.mfaFind.mockResolvedValue(null);
     mocks.mfaFindOrThrow.mockResolvedValue({ failCount: 0, lockedUntil: null });
     mocks.mfaUpdate.mockResolvedValue({ failCount: 1, lockedUntil: null });
@@ -66,11 +61,10 @@ describe('Login API device registration', () => {
     mocks.claim.mockResolvedValue({ count: 1 });
     mocks.sessionCreate.mockResolvedValue({ id: 'totp-session-db' });
     mocks.transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => callback({
-      loginChallenge: { updateMany: mocks.claim },
+      loginChallenge: { updateMany: mocks.claim, findUnique: mocks.challengeFind },
+      $executeRaw: async () => 0,
       authSession: { create: mocks.sessionCreate },
       mfaLoginAttempt: { upsert: mocks.mfaUpsert, findUniqueOrThrow: mocks.mfaFindOrThrow, update: mocks.mfaUpdate, findUnique: mocks.mfaFind, updateMany: mocks.mfaUpdateMany },
-      mfaAuthEvent: { create: mocks.authEventTxCreate },
-      mfaRecoveryRedemption: { create: mocks.recoveryCreate, findUnique: mocks.recoveryFind },
       user: { update: mocks.userUpdate, findUnique: mocks.user },
     }));
   });

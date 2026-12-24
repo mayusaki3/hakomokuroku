@@ -20,7 +20,8 @@ vi.mock('@/server/prisma', () => {
     findUnique: vi.fn(),
     update: vi.fn(),
   };
-  return { prisma: { user } };
+  const db = { user, $executeRaw: async () => 0, $transaction: async (fn: (tx: any) => Promise<unknown>) => fn(db) };
+  return { prisma: db };
 });
 
 // 認証ユーティリティモック
@@ -49,6 +50,7 @@ describe('POST /api/auth/totp/disable', () => {
       totpEnabled: true,
       totpSecretEnc: 'enc',
       recoveryCodes: ['hash1', 'hash2'],
+      recoveryCodeGeneration: 0n,
       totpFailCount: 0,
       lockUntil: null,
     });
@@ -75,6 +77,7 @@ describe('POST /api/auth/totp/disable', () => {
       totpEnabled: true,
       totpSecretEnc: 'enc',
       recoveryCodes: ['hash1'],
+      recoveryCodeGeneration: 0n,
       totpFailCount: 0,
       lockUntil: null,
     });
@@ -181,6 +184,7 @@ describe('POST /api/auth/totp/disable', () => {
       totpEnabled: false,
       totpSecretEnc: null,
       recoveryCodes: null,
+      recoveryCodeGeneration: 0n,
       totpFailCount: 0,
       lockUntil: null,
     });
@@ -203,6 +207,7 @@ describe('POST /api/auth/totp/disable', () => {
       totpEnabled: true,
       totpSecretEnc: 'enc',
       recoveryCodes: ['hash1'],
+      recoveryCodeGeneration: 0n,
       totpFailCount: 0,
       lockUntil: null,
     });
@@ -224,6 +229,7 @@ describe('POST /api/auth/totp/disable', () => {
       totpEnabled: true,
       totpSecretEnc: 'enc',
       recoveryCodes: ['hash1'],
+      recoveryCodeGeneration: 0n,
       totpFailCount: 999,
       lockUntil: new Date(Date.now() + 60_000),
     });
@@ -244,6 +250,7 @@ describe('POST /api/auth/totp/disable', () => {
       totpEnabled: true,
       totpSecretEnc: 'enc',
       recoveryCodes: ['hash1'],
+      recoveryCodeGeneration: 0n,
       totpFailCount: 0,
       lockUntil: null,
     });

@@ -1483,3 +1483,12 @@ URLは格納しない。
 - 実装の残作業をI1（schema/単一migration+認証/世代更新/関連単体）、I2（隔離test hook+旧runner置換・実HTTP）、I3（実GC・期限競合）、I4（実Prisma故障・実release復旧/切替）に整理。競合計画・詳細仕様4.6へ反映。新旧schema/認証処理の中間非互換状態を公開しない。追加の一般的oracle検討は打ち切り、確定した仕様を実装接続する。依存する実GC/運用条件は後続に残す。
 - 既存Node独立29/29再実行PASS（helper8ファイルline/branch/function各100%、statement個別指標なし）、既存145シナリオ一覧重複なし。
 - 次工程：I1として実装を開始する。実際のGC有効化/本番DB移行は独立gateと明示承認まで不可。現行本番schema/migration/route・実DB・GC変更なし。HLDocS validator未実施。
+
+
+### 21.40 GC-R01 I1 schema・認証/発行世代コード接続（2026-12-25）
+
+- develop `3f3e94ea4a9101ee01c3dbf3bf4df9a519770007` の正本API 7.1〜7.6、DB 19.8/19.8.1、schema、既存4route/関連単体、競合計画、詳細テスト仕様を参照。旧10 migrationを変更せず、User.recoveryCodeGeneration BigInt/default 0と旧2table廃止の単一migrationを追加。実DBは移行しない。
+- U01〜U03を先行作成しhelper未存在REDを確認して `mfa-login-policy.ts` を追加。受付時の整合read・要求内候補、共通最終判定、成功/失敗更新を変更し、永続イベント・旧バリア呼出しを廃止。初回発行・再発行・MFA無効化は最新世代の加算と更新を同一書き込みtransactionで実施する。通常消費は世代維持。
+- 最終読み取り前にSQLiteの対象0件UPDATEで書き込み予約を獲得する方式を採用。隔離SQLiteのDELETE/WALで予約と行不変を確認したがPrismaでは未測定。自動retryは実エンジンのrollback確実性確認まで無効（未確定commit再試行禁止）。旧ログイン・端末・Session・管理mock、旧SQLite回帰のevent依存を更新。実行未確認であり削除/skipによる合格なし。
+- 実測：S01〜S05同一assertの一時Node test登録5/5 PASS（Vitest本体ではない）、U01〜U03 3/3 PASS、実target SQL O06 PASS（実SQLite・歴史SQL/保持fixture、台帳は合成）、Node累計33/33 PASS（対象helper9ファイルline/branch/function各100%、statement個別指標なし）、Python観測5/5・競合2/2、独立合成中断/復旧19/19 PASS。変更TS13ファイルのNode type stripping後構文確認PASS（型検査とは異なる）。145 HTTP一覧とmigration runner一覧出力可能。
+- I1ソース接続段階。依存未導入につき実Vitest・route単体100%・型検査・build・Prisma generate/deploy/status/実台帳・実rollbackとretry、145 HTTPは未実測。全親ID合格ではない。旧独立runnerはI2で置換し、新gate・固定時刻・故障注入・再発行fixtureを接続する。次工程はI1の実依存検証と残存回帰、次いでI2。I3実GC、I4実release故障復旧/切替は後続。本番DB・公開release・GC有効化なし。HLDocS validator未実施。

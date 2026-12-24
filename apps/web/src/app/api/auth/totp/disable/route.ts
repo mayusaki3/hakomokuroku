@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
-import { prisma } from '@/server/prisma';
+import { mfaWriteTransaction } from '@/server/mfa-write-transaction';
+import { nextGeneration } from '@/server/mfa-login-policy';
 import { requireUserId } from '@/server/auth';
 import { verifyTotpCode, verifyRecoveryCode } from '@/server/totp';
 
@@ -51,55 +52,58 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: 'bad_request' }, { status: 400 });
   }
 
-  // ユーザー取得
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-  });
-
-  if (!user || !user.totpEnabled) {
-    return NextResponse.json(
-      { ok: false, error: 'conflict' },
-      { status: 409 }
-    );
-  }
-
-  // ロックチェック
-  if (user.lockUntil && user.lockUntil > new Date()) {
-    return NextResponse.json(
-      { ok: false, error: 'too_many_requests' },
-      { status: 429 }
-    );
-  }
-
-  // 検証（※ verify 実装は既存関数に委譲する想定）
-  const verified =
-    code
-      ? await verifyTotpCode(user, code)
-      : await verifyRecoveryCode(user, recoveryCode.trim());
-
-  if (!verified) {
-    return NextResponse.json(
-      { ok: false, error: 'unauthorized' },
-      { status: 401 }
-    );
-  }
-
-  // 無効化
+  // 認証設定と発行世代の変更は同一書き込みトランザクションで確定。
   try {
-    await prisma.user.update({
-      where: { id: userId },
-      data: {
-        totpEnabled: false,
-        totpSecretEnc: null,
-        recoveryCodes: Prisma.DbNull,
-        totpFailCount: 0,
-      },
+    return await mfaWriteTransaction(async tx => {
+      // ユーザー取得
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+      });
+
+      if (!user || !user.totpEnabled) {
+        return NextResponse.json(
+          { ok: false, error: 'conflict' },
+          { status: 409 }
+        );
+      }
+
+      // ロックチェック
+      if (user.lockUntil && user.lockUntil > new Date()) {
+        return NextResponse.json(
+          { ok: false, error: 'too_many_requests' },
+          { status: 429 }
+        );
+      }
+
+      // 検証（※ verify 実装は既存関数に委譲する想定）
+      const verified =
+        code
+          ? await verifyTotpCode(user, code)
+          : await verifyRecoveryCode(user, recoveryCode.trim());
+
+      if (!verified) {
+        return NextResponse.json(
+          { ok: false, error: 'unauthorized' },
+          { status: 401 }
+        );
+      }
+
+      // 無効化
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          totpEnabled: false,
+          totpSecretEnc: null,
+          recoveryCodes: Prisma.DbNull,
+          recoveryCodeGeneration: nextGeneration(user.recoveryCodeGeneration),
+          totpFailCount: 0,
+        },
+      });
+      return new NextResponse(null, { status: 204 });
     });
-  } catch (e) {
-    console.error('[totp/disable] update failed', e);
+  } catch {
+    console.error('[totp/disable] update failed');
     // 500 相当（ボディは固定しない方針でもOK）
     return new NextResponse(null, { status: 500 });
   }
-
-  return new NextResponse(null, { status: 204 });
 }

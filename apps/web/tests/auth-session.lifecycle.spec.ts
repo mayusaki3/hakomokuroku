@@ -19,15 +19,12 @@ vi.mock('@/server/prisma', () => ({
     user: { findUnique: m.userFind, update: m.userUpdate },
     authSession: { create: m.sessionCreate, findUnique: m.sessionFind, updateMany: m.sessionRevoke },
     mfaLoginAttempt: { findUnique: m.mfaFind },
-    mfaAuthEvent: { create: m.authEventCreate },
-    mfaRecoveryRedemption: { findUnique: m.recoveryFind },
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({
-      loginChallenge: { updateMany: m.challengeClaim },
+      loginChallenge: { updateMany: m.challengeClaim, findUnique: m.challengeFind },
+      $executeRaw: async () => 0,
       user: { findUnique: m.userFind, update: m.userUpdate },
       authSession: { create: m.sessionCreate },
       mfaLoginAttempt: { upsert: m.mfaUpsert, findUniqueOrThrow: m.mfaFindOrThrow, update: m.mfaUpdate, findUnique: m.mfaFind, updateMany: m.mfaUpdateMany },
-      mfaAuthEvent: { create: m.authEventTxCreate },
-      mfaRecoveryRedemption: { create: m.recoveryCreate, findUnique: m.recoveryFind },
     }),
   },
 }));
@@ -44,7 +41,7 @@ import { readSession, sessionTokenHash } from '@/server/auth';
 
 const active = {
   id: 'u1', userId: 'alice', isActive: true, totpEnabled: true,
-  totpSecretEnc: 'encrypted', recoveryCodes: [], lockUntil: null,
+  totpSecretEnc: 'encrypted', recoveryCodes: [], recoveryCodeGeneration: 0n, lockUntil: null,
 };
 function req(body: Record<string, string>) {
   return new Request('http://localhost/api/auth/login/totp', {
@@ -54,9 +51,6 @@ function req(body: Record<string, string>) {
 describe('AuthSession lifecycle contracts', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    m.authEventCreate.mockResolvedValue({ id: 1 });
-    m.authEventTxCreate.mockResolvedValue({ id: 2 });
-    m.recoveryFind.mockResolvedValue(null);
     m.mfaUpdateMany.mockResolvedValue({ count: 1 });
     m.attachDevice.mockResolvedValue('device-id.device-secret');
     m.mfaFind.mockResolvedValue(null);
@@ -91,7 +85,8 @@ describe('AuthSession lifecycle contracts', () => {
   });
 
   it('AUTH-S04: consumed challenge cannot create another session', async () => {
-    m.challengeClaim.mockResolvedValueOnce({ count: 0 });
+    m.challengeFind.mockResolvedValueOnce({ id: 'ch1', userId: 'u1', used: false, expiresAt: new Date(Date.now() + 60000) })
+      .mockResolvedValueOnce({ id: 'ch1', userId: 'u1', used: true, expiresAt: new Date(Date.now() + 60000) });
     const res = await verifyLogin(req({ challengeId: 'ch1', code: '123456' }));
     expect(res.status).toBe(404);
     expect(m.sessionCreate).not.toHaveBeenCalled();
@@ -102,14 +97,16 @@ describe('AuthSession lifecycle contracts', () => {
     const code = 'recovery-one';
     const hash = sessionTokenHash(code);
     m.userFind.mockResolvedValue({ ...active, recoveryCodes: [hash] });
-    m.challengeClaim.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+    m.challengeClaim.mockResolvedValueOnce({ count: 1 });
     const first = await verifyLogin(req({ challengeId: 'ch1', recoveryCode: code }));
     expect(first.status).toBe(200);
     expect(m.userUpdate).toHaveBeenCalledWith(expect.objectContaining({
-      data: { recoveryCodes: [] },
+      data: expect.objectContaining({ recoveryCodes: [] }),
     }));
+    m.challengeFind.mockResolvedValue({ id: 'ch1', userId: 'u1', used: true, expiresAt: new Date(Date.now() + 60000) });
+    m.userFind.mockResolvedValue({ ...active, recoveryCodes: [] });
     const second = await verifyLogin(req({ challengeId: 'ch1', recoveryCode: code }));
-    expect(second.status).toBe(404);
+    expect(second.status).toBe(400);
     expect(m.sessionCreate).toHaveBeenCalledOnce();
   });
 

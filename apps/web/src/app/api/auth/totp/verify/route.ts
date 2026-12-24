@@ -11,7 +11,8 @@
 
 import { NextResponse } from 'next/server';
 
-import { prisma } from '@/server/prisma';
+import { mfaWriteTransaction } from '@/server/mfa-write-transaction';
+import { nextGeneration } from '@/server/mfa-login-policy';
 import { getCurrentUser } from '@/server/auth';
 import {
   isTotp6,
@@ -106,64 +107,71 @@ export async function POST(req: Request) {
     }
     if (!me?.id) return unauthorized();
 
-    // 5) ユーザー取得
-    const user = await prisma.user.findUnique({
-      where: { id: me.id },
-      select: {
-        id: true,
-        totpEnabled: true,
-        totpSecretEnc: true,
-        totpPendingSecretEnc: true,
-        totpFailCount: true,
-        recoveryCodes: true,
-      },
-    });
+    const userId = me.id;
+    // 認証設定・発行世代を同一書き込みトランザクションで確定。
+    return await mfaWriteTransaction(async tx => {
+      // 5) ユーザー取得
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          totpEnabled: true,
+          totpSecretEnc: true,
+          totpPendingSecretEnc: true,
+          totpFailCount: true,
+          recoveryCodes: true,
+          recoveryCodeGeneration: true,
+        },
+      });
 
-    if (!user) return notFound();
+      if (!user) return notFound();
 
-    // 6) 既に有効なら conflict
-    if (user.totpEnabled) return conflict();
+      // 6) 既に有効なら conflict
+      if (user.totpEnabled) return conflict();
 
-    // 7) setup 未実行（pending が無い）なら conflict
-    if (!user.totpPendingSecretEnc) return conflict();
+      // 7) setup 未実行（pending が無い）なら conflict
+      if (!user.totpPendingSecretEnc) return conflict();
 
-    // 8) code 検証
-    const ok = await verifyTotpPendingCode(user as TotpUserLike, code);
+      // 8) code 検証
+      const ok = await verifyTotpPendingCode(user as TotpUserLike, code);
 
-    if (!ok) {
-      // 失敗回数インクリメント（null は 0 扱い）
-      const nextFail = (user.totpFailCount ?? 0) + 1;
+      if (!ok) {
+        // 失敗回数インクリメント（null は 0 扱い）
+        const nextFail = (user.totpFailCount ?? 0) + 1;
 
-      await prisma.user.update({
+        await tx.user.update({
+          where: { id: user.id },
+          data: {
+            totpFailCount: nextFail,
+          },
+          select: { id: true },
+        });
+
+        return authFailed();
+      }
+
+      // 9) 成功：TOTP 有効化 + recovery codes 発行
+      const recoveryCodes = generateRecoveryCodes(10);
+      if (new Set(recoveryCodes).size !== 10 || recoveryCodes.length !== 10) throw new Error('MFA_CODE_GENERATION_FAILED');
+      const hashed = recoveryCodes.map((c) => hashRecoveryCode(c));
+
+      await tx.user.update({
         where: { id: user.id },
         data: {
-          totpFailCount: nextFail,
+          totpEnabled: true,
+          // pending -> secret に昇格
+          totpSecretEnc: user.totpPendingSecretEnc,
+          totpPendingSecretEnc: null,
+          // 失敗回数はリセット（null を許容するなら 0 固定）
+          totpFailCount: 0,
+          recoveryCodes: hashed,
+          recoveryCodeGeneration: nextGeneration(user.recoveryCodeGeneration),
         },
         select: { id: true },
       });
 
-      return authFailed();
-    }
-
-    // 9) 成功：TOTP 有効化 + recovery codes 発行
-    const recoveryCodes = generateRecoveryCodes(10);
-    const hashed = recoveryCodes.map((c) => hashRecoveryCode(c));
-
-    await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        totpEnabled: true,
-        // pending -> secret に昇格
-        totpSecretEnc: user.totpPendingSecretEnc,
-        totpPendingSecretEnc: null,
-        // 失敗回数はリセット（null を許容するなら 0 固定）
-        totpFailCount: 0,
-        recoveryCodes: hashed,
-      },
-      select: { id: true },
+      return json(200, { ok: true, recoveryCodes });
     });
-
-    return json(200, { ok: true, recoveryCodes });
   } catch (e) {
     return mapThrownToResponse(e);
   }

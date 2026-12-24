@@ -16,6 +16,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 // ---------- mocks ----------
 const getCurrentUserMock = vi.fn();
 const prismaMock = {
+  $executeRaw: async () => 0,
+  $transaction: async (fn: (tx: any) => Promise<unknown>) => fn(prismaMock),
   user: {
     findUnique: vi.fn(),
     update: vi.fn(),
@@ -70,6 +72,7 @@ describe('AUTH_TOTP_VERIFY (POST /api/auth/totp/verify)', () => {
       totpPendingSecretEnc: 'pending-enc',
       totpFailCount: 0,
       recoveryCodes: [],
+      recoveryCodeGeneration: 0n,
     });
 
     prismaMock.user.update.mockResolvedValue({ id: 'u1' });
@@ -157,6 +160,7 @@ describe('AUTH_TOTP_VERIFY (POST /api/auth/totp/verify)', () => {
       totpPendingSecretEnc: null,
       totpFailCount: 0,
       recoveryCodes: [],
+      recoveryCodeGeneration: 0n,
     });
 
     const res = await POST(makeReq({ code: '123456' }));
@@ -174,6 +178,7 @@ describe('AUTH_TOTP_VERIFY (POST /api/auth/totp/verify)', () => {
       totpPendingSecretEnc: null,
       totpFailCount: 0,
       recoveryCodes: [],
+      recoveryCodeGeneration: 0n,
     });
 
     const res = await POST(makeReq({ code: '123456' }));
@@ -227,6 +232,7 @@ describe('AUTH_TOTP_VERIFY (POST /api/auth/totp/verify)', () => {
       totpPendingSecretEnc: 'pending-enc',
       totpFailCount: null,
       recoveryCodes: [],
+      recoveryCodeGeneration: 0n,
     });
 
     verifyTotpPendingCodeMock.mockResolvedValueOnce(false);

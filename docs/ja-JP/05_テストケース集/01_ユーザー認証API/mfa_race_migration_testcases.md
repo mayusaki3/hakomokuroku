@@ -576,6 +576,17 @@ node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --migration=upgrade 
 
 旧schema契約テストは目標契約へ置換し、旧方式の証跡はGit履歴に維持する。2026-12-25時点で対象schema/新migrationが未実装なのでS01/S02/S05は意図的RED、S03/S04はPASS。Vitest依存未導入の作業環境では同じassertをNode 24の一時test登録変換で確認した（本来のVitest実行ではない）。P01はVitestで後続実行する。
 
+### 4.7 I1実装接続の独立確認
+
+| 副ID | テスト | 期待 |
+|---|---|---|
+| MFA-RACE-023-U01 | `mfa-login-policy.selftest.mjs` | 初期世代から加算、int64 MAX-1→MAX、MAX・負値拒否 |
+| MFA-RACE-009-U02 | 同上 | 受付候補を維持し、最新Code消費・世代差・使用済Challengeで成功候補のみ非加算拒否 |
+| MFA-RACE-004-U03 | 同上 | 専用カウンター初回・5回目15分ロック・期限到達後1回目 |
+| MFA-MIG-002-O06 | `mfa-migration-oracle.selftest.mjs` | 実target SQLで既存全保持対象・世代初期値・旧table廃止を検証（台帳合成） |
+
+S01〜S05は実装後に同一assertのNode登録変換で5/5 PASS。U01〜U03、O06は独立実行PASS。実Prisma・Vitest・実HTTPの受入証拠とは扱わない。I1の対応する単体テスト・実migration/Client生成・build・実rollback認定とI2の制御gateは未成立。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

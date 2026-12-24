@@ -17,6 +17,7 @@ type UserRow = {
   isActive: boolean;
   totpSecretEnc?: string | null;
   recoveryCodes?: string[] | null;
+  recoveryCodeGeneration: bigint;
   totpFailCount?: number | null;
   lockUntil?: Date | string | null;
 };
@@ -49,16 +50,12 @@ const prismaMock = vi.hoisted(() => {
   const users = new Map<string, UserRow>();
   const challenges = new Map<string, ChallengeRow>();
   const attempts = new Map<string, { userId: string; failCount: number; lockedUntil: Date | null }>();
-  const events: Array<{ id: number; userId: string; challengeId: string; kind: string; codeHash: string | null; admissionId: number | null }> = [];
-  const redemptions = new Map<string, { eventId: number; admissionId: number }>();
   let transactionQueue: Promise<unknown> = Promise.resolve();
 
   const reset = () => {
     users.clear();
     challenges.clear();
     attempts.clear();
-    events.length = 0;
-    redemptions.clear();
     transactionQueue = Promise.resolve();
 
     users.set("db_u1", {
@@ -68,6 +65,7 @@ const prismaMock = vi.hoisted(() => {
       isActive: true,
       totpSecretEnc: "SECRET_ENC",
       recoveryCodes: [],
+      recoveryCodeGeneration: 0n,
       totpFailCount: 0,
       lockUntil: null,
     });
@@ -83,35 +81,14 @@ const prismaMock = vi.hoisted(() => {
   reset();
 
   return {
-    __state: { users, challenges, attempts, events, redemptions, reset },
+    __state: { users, challenges, attempts, reset },
     prisma: {
       $transaction: vi.fn((fn: any) => {
         const result = transactionQueue.then(() => fn(prismaMock.prisma));
         transactionQueue = result.then(() => undefined, () => undefined);
         return result;
       }),
-      mfaAuthEvent: {
-        create: vi.fn(async ({ data }: any) => {
-          const row = { id: events.length + 1, userId: data.userId,
-            challengeId: data.challengeId, kind: data.kind,
-            codeHash: data.codeHash ?? null, admissionId: data.admissionId ?? null };
-          events.push(row);
-          return row;
-        }),
-      },
-      mfaRecoveryRedemption: {
-        findUnique: vi.fn(async ({ where }: any) => {
-          const key = where.userId_codeHash;
-          return redemptions.get(key.userId + ":" + key.codeHash) ?? null;
-        }),
-        create: vi.fn(async ({ data }: any) => {
-          const key = data.userId + ":" + data.codeHash;
-          if (redemptions.has(key)) throw new Error("DUPLICATE_REDEMPTION");
-          const row = { eventId: data.eventId, admissionId: data.admissionId };
-          redemptions.set(key, row);
-          return row;
-        }),
-      },
+      $executeRaw: vi.fn(async () => 0),
       mfaLoginAttempt: {
         findUnique: vi.fn(async ({ where }: any) => attempts.get(where.userId) ?? null),
         findUniqueOrThrow: vi.fn(async ({ where }: any) => {
@@ -119,11 +96,11 @@ const prismaMock = vi.hoisted(() => {
           if (!row) throw new Error("NOT_FOUND");
           return { ...row };
         }),
-        upsert: vi.fn(async ({ where, create }: any) => {
-          if (!attempts.has(where.userId)) {
-            attempts.set(where.userId, { userId: create.userId, failCount: 0, lockedUntil: null });
-          }
-          return { ...attempts.get(where.userId)! };
+        upsert: vi.fn(async ({ where, create, update }: any) => {
+          const current = attempts.get(where.userId);
+          const row = current ? { ...current, ...update } : { ...create };
+          attempts.set(where.userId, row);
+          return { ...row };
         }),
         update: vi.fn(async ({ where, data }: any) => {
           const row = attempts.get(where.userId);
@@ -154,7 +131,8 @@ const prismaMock = vi.hoisted(() => {
         findUnique: vi.fn(async (args: any) => {
           const id = args?.where?.id;
           if (typeof id !== "string") return null;
-          return challenges.get(id) ?? null;
+          const row = challenges.get(id);
+          return row ? { ...row } : null;
         }),
         update: vi.fn(async (args: any) => {
           const id = args?.where?.id;
@@ -175,7 +153,8 @@ const prismaMock = vi.hoisted(() => {
         findUnique: vi.fn(async (args: any) => {
           const id = args?.where?.id;
           if (typeof id !== "string") return null;
-          return users.get(id) ?? null;
+          const row = users.get(id);
+          return row ? { ...row } : null;
         }),
 
         update: vi.fn(async (args: any) => {
@@ -340,7 +319,7 @@ describe("POST /api/auth/login/totp", () => {
   it("AUTH_LOGIN_TOTP-TC-13: ユーザーAのロックはユーザーBに影響しない", async () => {
     prismaMock.__state.users.set("db_u2", {
       id: "db_u2", userId: "U2", totpEnabled: true, isActive: true,
-      totpSecretEnc: "SECRET_ENC", recoveryCodes: [], totpFailCount: 0, lockUntil: null,
+      totpSecretEnc: "SECRET_ENC", recoveryCodes: [], recoveryCodeGeneration: 0n, totpFailCount: 0, lockUntil: null,
     });
     prismaMock.__state.challenges.set("C2", {
       id: "C2", userId: "db_u2", used: false, expiresAt: new Date(Date.now() + 60000),

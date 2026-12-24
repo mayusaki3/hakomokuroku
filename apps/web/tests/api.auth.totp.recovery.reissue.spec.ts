@@ -6,6 +6,8 @@ import { POST } from '@/app/api/auth/totp/recovery/reissue/route';
 // --- mocks: prisma ---
 vi.mock('@/server/prisma', () => ({
   prisma: {
+    $executeRaw: async () => 0,
+    $transaction: async (fn: (tx: any) => Promise<unknown>) => fn(prisma),
     user: {
       findUnique: vi.fn(),
       update: vi.fn(),
@@ -41,6 +43,7 @@ describe('AUTH_TOTP_RECOVERY_REISSUE (POST /api/auth/totp/recovery/reissue)', ()
       totpEnabled: true,
       totpSecretEnc: 'enc-secret',
       recoveryCodes: ['oldhash1', 'oldhash2'],
+      recoveryCodeGeneration: 0n,
       totpFailCount: 0,
       lockUntil: null,
     });
@@ -179,6 +182,7 @@ describe('AUTH_TOTP_RECOVERY_REISSUE (POST /api/auth/totp/recovery/reissue)', ()
       totpEnabled: false,
       totpSecretEnc: null,
       recoveryCodes: null,
+      recoveryCodeGeneration: 0n,
       totpFailCount: 0,
       lockUntil: null,
     });
@@ -201,6 +205,7 @@ describe('AUTH_TOTP_RECOVERY_REISSUE (POST /api/auth/totp/recovery/reissue)', ()
       totpEnabled: true,
       totpSecretEnc: 'enc-secret',
       recoveryCodes: ['oldhash1'],
+      recoveryCodeGeneration: 0n,
       totpFailCount: 0,
       lockUntil: null,
     });
@@ -227,6 +232,7 @@ describe('AUTH_TOTP_RECOVERY_REISSUE (POST /api/auth/totp/recovery/reissue)', ()
       totpEnabled: true,
       totpSecretEnc: 'enc-secret',
       recoveryCodes: ['oldhash1'],
+      recoveryCodeGeneration: 0n,
       totpFailCount: 0,
       lockUntil: null,
     });
@@ -253,6 +259,7 @@ describe('AUTH_TOTP_RECOVERY_REISSUE (POST /api/auth/totp/recovery/reissue)', ()
       totpEnabled: true,
       totpSecretEnc: 'enc-secret',
       recoveryCodes: ['oldhash1', 'oldhash2'],
+      recoveryCodeGeneration: 0n,
       totpFailCount: 0,
       lockUntil: null,
     });
