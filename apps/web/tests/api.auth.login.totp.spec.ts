@@ -359,4 +359,37 @@ describe("POST /api/auth/login/totp", () => {
     const res = await POST(makeJsonRequest({ challengeId: "C1", code: "123456" }) as any);
     expect(res.status).toBe(500);
   });
+
+  it("MFA-RACE-024-U04: MAX generation permits ordinary recovery consumption without increment", async () => {
+    const recoveryCode = "RECOVERY-MAX";
+    const row = prismaMock.__state.users.get("db_u1")!;
+    row.recoveryCodeGeneration = 9223372036854775807n;
+    const otherHash = crypto.createHash("sha256").update("OTHER-RECOVERY").digest("hex");
+    row.recoveryCodes = [crypto.createHash("sha256").update(recoveryCode).digest("hex"), otherHash];
+    const res = await POST(makeJsonRequest({ challengeId: "C1", recoveryCode }));
+    expect(res.status).toBe(200);
+    const latest = prismaMock.__state.users.get("db_u1")!;
+    expect(latest.recoveryCodeGeneration).toBe(9223372036854775807n);
+    expect(latest.recoveryCodes).toEqual([otherHash]);
+    expect(prismaMock.prisma.authSession.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("MFA-RACE-009-U04: same hash in a replaced issuance is a non-counted conflict", async () => {
+    const recoveryCode = "RECOVERY-SAME";
+    const hash = crypto.createHash("sha256").update(recoveryCode).digest("hex");
+    const row = prismaMock.__state.users.get("db_u1")!;
+    row.recoveryCodes = [hash];
+    row.recoveryCodeGeneration = 1n;
+    // Model two distinct committed snapshots, without a production barrier.
+    prismaMock.prisma.user.findUnique.mockResolvedValueOnce({ ...row, recoveryCodeGeneration: 0n });
+    const res = await POST(makeJsonRequest({ challengeId: "C1", recoveryCode }));
+    expect(res.status).toBe(404);
+    expect(await readJson(res)).toEqual({ ok: false, error: "not_found" });
+    expect(res.headers.get("set-cookie")).toBeNull();
+    expect(prismaMock.prisma.user.update).not.toHaveBeenCalled();
+    expect(prismaMock.prisma.mfaLoginAttempt.upsert).not.toHaveBeenCalled();
+    expect(prismaMock.prisma.loginChallenge.updateMany).not.toHaveBeenCalled();
+    expect(prismaMock.prisma.authSession.create).not.toHaveBeenCalled();
+  });
+
 });

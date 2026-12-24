@@ -296,4 +296,35 @@ describe('AUTH_TOTP_RECOVERY_REISSUE (POST /api/auth/totp/recovery/reissue)', ()
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ ok: false, error: 'invalid_request' });
   });
+
+  it.each([
+    ["MFA-RACE-024-U07", 9223372036854775806n, 200],
+    ["MFA-RACE-024-U08", 9223372036854775807n, 500],
+  ] as const)("%s: reissue generation boundary", async (_id, generation, status) => {
+    vi.mocked(requireUserId).mockResolvedValueOnce('U1');
+    (prisma.user.findUnique as any).mockResolvedValueOnce({
+      id: 'U1', totpEnabled: true, totpSecretEnc: 'enc-secret',
+      recoveryCodes: ['oldhash'], recoveryCodeGeneration: generation,
+      totpFailCount: 0, lockUntil: null,
+    });
+    vi.mocked(verifyTotpCode).mockResolvedValueOnce(true);
+    (prisma.user.update as any).mockResolvedValue({ id: 'U1' });
+    const res = await POST(new Request(url, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: '123456' }),
+    }));
+    expect(res.status).toBe(status);
+    const body = await res.json();
+    if (status === 200) {
+      expect(body.recoveryCodes).toHaveLength(10);
+      expect(prisma.user.update).toHaveBeenCalledTimes(1);
+      expect(prisma.user.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ recoveryCodeGeneration: 9223372036854775807n }),
+      }));
+    } else {
+      expect(body).toEqual({ ok: false, error: 'internal_error' });
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    }
+  });
+
 });

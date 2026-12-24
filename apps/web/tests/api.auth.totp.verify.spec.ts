@@ -377,4 +377,30 @@ describe('AUTH_TOTP_VERIFY (POST /api/auth/totp/verify)', () => {
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ ok: false, error: 'internal_error' });
   });
+
+  it.each([
+    ["MFA-RACE-024-U05", 9223372036854775806n, 200],
+    ["MFA-RACE-024-U06", 9223372036854775807n, 500],
+  ] as const)("%s: verify generation boundary", async (_id, generation, status) => {
+    prismaMock.user.findUnique.mockResolvedValueOnce({
+      id: 'u1', totpEnabled: false, totpSecretEnc: null,
+      totpPendingSecretEnc: 'pending-enc', totpFailCount: 0,
+      recoveryCodes: [], recoveryCodeGeneration: generation,
+    });
+    const POST = await importRoutePOST();
+    const res = await POST(makeReq({ code: '123456' }));
+    expect(res.status).toBe(status);
+    const body = await res.json();
+    if (status === 200) {
+      expect(body.recoveryCodes).toHaveLength(10);
+      expect(prismaMock.user.update).toHaveBeenCalledTimes(1);
+      expect(prismaMock.user.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ recoveryCodeGeneration: 9223372036854775807n, totpEnabled: true }),
+      }));
+    } else {
+      expect(body).toEqual({ ok: false, error: 'internal_error' });
+      expect(prismaMock.user.update).not.toHaveBeenCalled();
+    }
+  });
+
 });

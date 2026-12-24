@@ -10,7 +10,7 @@ const m = vi.hoisted(() => ({
   sessionFind: vi.fn(),
   sessionRevoke: vi.fn(),
   decrypt: vi.fn(),
-  totpCheck: vi.fn(), mfaFind: vi.fn(), mfaUpsert: vi.fn(), mfaFindOrThrow: vi.fn(), mfaUpdate: vi.fn(), mfaUpdateMany: vi.fn(), authEventCreate: vi.fn(), authEventTxCreate: vi.fn(), recoveryFind: vi.fn(), recoveryCreate: vi.fn(), attachDevice: vi.fn(),
+  totpCheck: vi.fn(), mfaFind: vi.fn(), mfaUpsert: vi.fn(), mfaFindOrThrow: vi.fn(), mfaUpdate: vi.fn(), mfaUpdateMany: vi.fn(), attachDevice: vi.fn(),
 }));
 vi.mock('next/headers', () => ({ cookies: () => ({ get: m.cookiesGet }) }));
 vi.mock('@/server/prisma', () => ({

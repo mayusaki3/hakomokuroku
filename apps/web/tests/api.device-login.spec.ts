@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({
   user: vi.fn(), password: vi.fn(), createSession: vi.fn(), revokeSession: vi.fn(),
   attach: vi.fn(), challengeCreate: vi.fn(), challengeFind: vi.fn(),
   userUpdate: vi.fn(), transaction: vi.fn(), claim: vi.fn(), sessionCreate: vi.fn(),
-  decrypt: vi.fn(), check: vi.fn(), mfaFind: vi.fn(), mfaUpsert: vi.fn(), mfaUpdate: vi.fn(), mfaFindOrThrow: vi.fn(), authEventCreate: vi.fn(), authEventTxCreate: vi.fn(), mfaUpdateMany: vi.fn(), recoveryCreate: vi.fn(), recoveryFind: vi.fn(),
+  decrypt: vi.fn(), check: vi.fn(), mfaFind: vi.fn(), mfaUpsert: vi.fn(), mfaUpdate: vi.fn(), mfaFindOrThrow: vi.fn(), mfaUpdateMany: vi.fn(), 
 }));
 vi.mock('@/server/prisma', () => ({
   prisma: {
@@ -38,7 +38,7 @@ const request = (path: string, body: unknown, cookie?: string) => new Request('h
   headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
   body: JSON.stringify(body),
 });
-const user = { id: 'user-db', userId: 'alice', passwordHash: 'hash', isActive: true, lockUntil: null, totpEnabled: false };
+const user = { recoveryCodeGeneration: 0n, id: 'user-db', userId: 'alice', passwordHash: 'hash', isActive: true, lockUntil: null, totpEnabled: false };
 const challenge = { id: 'challenge', userId: user.id, used: false, expiresAt: new Date(Date.now() + 60000) };
 
 describe('Login API device registration', () => {
@@ -123,16 +123,22 @@ describe('Login API device registration', () => {
     expect(cookies).toContain('hk_device=');
   });
 
-  it('does not register when TOTP verification fails', async () => {
+  it('MFA-RACE-023-D01: does not register when TOTP verification fails', async () => {
     mocks.user.mockResolvedValue({ ...user, totpEnabled: true, totpSecretEnc: 'encrypted' });
     mocks.check.mockReturnValue(false);
     const res = await totpLogin(request('/api/auth/login/totp', { challengeId: 'challenge', code: '000000' }));
     expect(res.status).toBe(400);
     expect(mocks.attach).not.toHaveBeenCalled();
     expect(mocks.sessionCreate).not.toHaveBeenCalled();
-    expect(mocks.authEventTxCreate).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ kind: 'FAILURE' }),
-    }));
+    expect(mocks.mfaUpsert).toHaveBeenCalledTimes(1);
+    expect(mocks.mfaUpsert).toHaveBeenCalledWith({
+      where: { userId: user.id },
+      create: { userId: user.id, failCount: 1, lockedUntil: null },
+      update: { failCount: 1, lockedUntil: null },
+    });
+    expect(mocks.claim).not.toHaveBeenCalled();
+    expect(mocks.userUpdate).not.toHaveBeenCalled();
+    expect(res.headers.get('set-cookie')).toBeNull();
   });
 
   it('revokes the TOTP session when device association fails', async () => {

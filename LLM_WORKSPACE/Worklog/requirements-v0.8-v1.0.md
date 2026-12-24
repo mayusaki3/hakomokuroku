@@ -1492,3 +1492,11 @@ URLは格納しない。
 - 最終読み取り前にSQLiteの対象0件UPDATEで書き込み予約を獲得する方式を採用。隔離SQLiteのDELETE/WALで予約と行不変を確認したがPrismaでは未測定。自動retryは実エンジンのrollback確実性確認まで無効（未確定commit再試行禁止）。旧ログイン・端末・Session・管理mock、旧SQLite回帰のevent依存を更新。実行未確認であり削除/skipによる合格なし。
 - 実測：S01〜S05同一assertの一時Node test登録5/5 PASS（Vitest本体ではない）、U01〜U03 3/3 PASS、実target SQL O06 PASS（実SQLite・歴史SQL/保持fixture、台帳は合成）、Node累計33/33 PASS（対象helper9ファイルline/branch/function各100%、statement個別指標なし）、Python観測5/5・競合2/2、独立合成中断/復旧19/19 PASS。変更TS13ファイルのNode type stripping後構文確認PASS（型検査とは異なる）。145 HTTP一覧とmigration runner一覧出力可能。
 - I1ソース接続段階。依存未導入につき実Vitest・route単体100%・型検査・build・Prisma generate/deploy/status/実台帳・実rollbackとretry、145 HTTPは未実測。全親ID合格ではない。旧独立runnerはI2で置換し、新gate・固定時刻・故障注入・再発行fixtureを接続する。次工程はI1の実依存検証と残存回帰、次いでI2。I3実GC、I4実release故障復旧/切替は後続。本番DB・公開release・GC有効化なし。HLDocS validator未実施。
+
+
+### 21.41 GC-R01 I1既存API回帰追補・実依存検証待ち（2026-12-25）
+
+- develop `286ed2c8420d50d5d8300154307bb777cf1fe0c2` と最新テスト6件・競合計画・詳細テスト仕様・WorklogのGit blob SHA一致。実依存・pnpm store不在、npm registryの名前解決不可、当該commitのpush workflow実行なしを確認。
+- Device失敗回帰に廃止済みeventのassertが1件残っていたため、現行専用カウンターの一回のupsertと他更新/Cookieなしのassertへ修正（023-D01）。Device/Sessionの未使用旧event mockを除去。
+- 009-U04同一hash・異世代の非加算競合、024-U04 MAX通常消費、024-U05〜U12 verify/reissue/disable（2factor）MAX-1/MAX各境界の番号付きVitest計9件を追加。成功時BigInt更新/失敗時更新なしを確認する構成。詳細仕様4.8、競合計画更新。実DB rollbackやHTTP競合を代替しない。
+- 実測：変更TS6ファイルのNode type stripping後構文PASS、独立Node 33/33 PASS。追加9件・修正Device等の実Vitest、100%単体coverage、Prisma generate/実migration、型検査/buildは未実行。前回と同じ未成立gate。依存があるローカルcheckoutで明示選択の実単体→隔離SQLite API/実migrationへ進む。I2開始・本番実DB移行・GC有効化なし。HLDocS validator未実施。

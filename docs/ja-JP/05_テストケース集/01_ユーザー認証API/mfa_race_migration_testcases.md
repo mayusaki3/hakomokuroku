@@ -587,6 +587,19 @@ node apps/web/tests/run-mfa-snapshot-two-servers-sqlite.mjs --migration=upgrade 
 
 S01〜S05は実装後に同一assertのNode登録変換で5/5 PASS。U01〜U03、O06は独立実行PASS。実Prisma・Vitest・実HTTPの受入証拠とは扱わない。I1の対応する単体テスト・実migration/Client生成・build・実rollback認定とI2の制御gateは未成立。
 
+### 4.8 I1既存API回帰追補（単体）
+
+| 副ID | 対象 | 期待 |
+|---|---|---|
+| MFA-RACE-023-D01 | `api.device-login.spec.ts` | TOTP失敗で専用カウンター1回加算、Challenge/ユーザー更新・Session/Device・Cookieなし。廃止したeventへのassertを現行状態更新へ置換 |
+| MFA-RACE-009-U04 | `api.auth.login.totp.spec.ts` | 受付時と最終時で同一ハッシュだが世代変更済みなら404、加算・消費・Session・Cookieなし |
+| MFA-RACE-024-U04 | 同上 | MAXで通常Code消費200、他Codeと世代を保持 |
+| MFA-RACE-024-U05/U06 | `api.auth.totp.verify.spec.ts` | MAX-1→MAXの発行200、MAXの500・Code返却/更新なし |
+| MFA-RACE-024-U07/U08 | `api.auth.totp.recovery.reissue.spec.ts` | MAX-1→MAXの再発行200、MAXの500・Code返却/更新なし |
+| MFA-RACE-024-U09〜U12 | `api.auth.totp.disable.spec.ts` | TOTP/Recovery Code各でMAX-1→MAXの204空body、MAXの500空body・更新なし |
+
+9件追加、既存Device失敗1件のassert更新。Session/Deviceの旧event mock残骸を除去。モックで受付・最終状態または更新引数を確認する単体試験であり、実DB rollbackや並列順序、I2の制御gateの証拠にはならない。2026-12-25現在、6変更テストファイルの型除去後構文確認と独立Node 33/33のみ実測、Vitest/型検査/実依存は未実行。I1の合格保留。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

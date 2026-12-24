@@ -323,4 +323,36 @@ describe('POST /api/auth/totp/disable', () => {
     expect(await res.json()).toEqual({ ok: false, error: 'bad_request' });
   });
 
+
+  it.each([
+    ["MFA-RACE-024-U09", 9223372036854775806n, { code: '123456' }, 204],
+    ["MFA-RACE-024-U10", 9223372036854775807n, { code: '123456' }, 500],
+    ["MFA-RACE-024-U11", 9223372036854775806n, { recoveryCode: 'RC-PLAIN' }, 204],
+    ["MFA-RACE-024-U12", 9223372036854775807n, { recoveryCode: 'RC-PLAIN' }, 500],
+  ] as const)("%s: disable generation boundary", async (_id, generation, body, status) => {
+    vi.mocked(auth.requireUserId).mockResolvedValueOnce('U1');
+    (prisma.user.findUnique as any).mockResolvedValueOnce({
+      id: 'U1', totpEnabled: true, totpSecretEnc: 'enc',
+      recoveryCodes: ['hash1'], recoveryCodeGeneration: generation,
+      totpFailCount: 0, lockUntil: null,
+    });
+    if ('code' in body) vi.mocked(verifyTotpCode).mockResolvedValueOnce(true);
+    else vi.mocked(verifyRecoveryCode).mockResolvedValueOnce(true);
+    (prisma.user.update as any).mockResolvedValue({ id: 'U1' });
+    const res = await POST_DISABLE(new Request(url, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }));
+    expect(res.status).toBe(status);
+    expect(await res.text()).toBe('');
+    if (status === 204) {
+      expect(prisma.user.update).toHaveBeenCalledTimes(1);
+      expect(prisma.user.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ recoveryCodeGeneration: 9223372036854775807n, totpEnabled: false }),
+      }));
+    } else {
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    }
+  });
+
 });
