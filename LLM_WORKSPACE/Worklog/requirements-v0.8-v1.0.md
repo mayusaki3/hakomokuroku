@@ -1537,3 +1537,11 @@ URLは格納しない。
 - ユーザー提供ログ：develop e52c55e→f591cfb fast-forward成功。隔離run-mfa-migration-sqlite.mjsでMFA-MIG-001、002、003、004、006(pre-publication DB)の5件全PASS。cleanupエラー報告なし。ログ保存先 D:\WORKPLACE\M1SH\DEV\Backups\hakomokuroku\GC-R01-I1-V06\migration-test.log。
 - fresh/upgrade、歴史/新台帳とSQL checksum、保持データ、fresh/upgrade schema同値、非ゼロ世代保持を含む再適用不変、旧DB復元と再適用のrunner範囲を実測。V05の観測異常は修正後の本実行で再発なし。ただし旧assert箇所・DLL lock所有者の確証なし。MIG-006全体のrelease復元、MIG-005/007/008、本番移行を合格扱いしない。
 - 次工程I1-V07：最新のrun-mfa-api-sqlite.mjs（4cd90d758668942fd8a776f65d7e9557a2f705ab）とapi.auth.login.totp.sqlite.spec.ts（ced51f2a6c82d2b61bf5ad7efc45a7d77bb8eb06）を確認。既存10件を1回実行（詳細仕様4.11に番号対応）。実Prisma/SQLiteの直接route呼出し、TOTP/crypto/device mockあり。I2の実HTTP制御gate・実rollback/retry分類・型検査/buildの代替ではない。プロセス限定TEMP/TMPを共通Backups配下へ設定し、終了後復元する。I1全体受入保留、I2未開始、GC/公開未承認。HLDocS validator未実施。
+
+
+### 21.47 GC-R01-I1-V07 実Prisma/SQLite API回帰10/10 PASS（2026-12-26）
+
+- ユーザー提供Vitest 2.1.9ログ：1 suite/10件全PASS、テスト実行482ms。隔離DBは共通BackupsのGC-R01-I1-V07/temp配下に生成。実Prisma/SQLite・直接route呼出し、TOTP/crypto/device mockあり。ログにcheckout SHAの直接出力はない。
+- 並行失敗応答400×4・429×1、最終failCount=5・lock成立。同一Recovery Codeの並行消費応答200/400。Device紐付け失敗のstderrは期待異常系。Prisma package.json設定廃止予定警告は今回FAILでない。非制御スケジュール1回の実測であり、I2の受付順序制御/実HTTP・retryの証明ではない。
+- 次工程V08：最新probe-mfa-sqlite-transactions.mjs（feba48153df26bea1e4404827a806199d0ecebbd）を変更せず20回指定で隔離実行。20組（40件）の別プロセス並行write、rollback・原子rollback・worker強制終了後復旧・順序確認（並行以外各1回）。合成ProbeEvent/ProbeStateでの実エンジン基礎検証で、実MFA helper rollbackやretryエラー分類は別途確認する。現行mfa-write-transaction.ts（1d1d992a70e5599e426d3c1bd0516537b587c530）は自動retryなし。未確定commitの再試行は禁止を維持する。
+- I1単体/実migration/隔離API gate成立。実rollback・retry分類・型検査/build未完了。I2未開始、サービスDB移行・GC/公開承認なし。HLDocS validator未実施。

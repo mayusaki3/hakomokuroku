@@ -647,6 +647,23 @@ I1-V06のWindows実測（f591cfb）ではMIG-001〜004、MIG-006(pre-publication
 
 合格条件は初回1回の10件全PASS。V07は未実施。隔離DBの準備はdb pushであり、実migration検証ではない。実Prisma/SQLiteだが直接route呼出しでTOTP/crypto/deviceはmock使用。実HTTP、制御順序別結果、エンジンrollback/retry判定の合格とはしない。共通Backupsにログを保存し、runnerの一時DBも当該実行の環境変数でBackups配下へ隔離する。サービスDBは対象外。
 
+
+I1-V07 Windows実測：Vitest 2.1.9、1 suite/10件全PASS（01〜10）。並行失敗400×4/429×1、failCount=5・lock、Recovery Code並行消費200/400。隔離DBの位置をログ確認済み。実行ログにcheckout SHAの直接出力なし。非制御実測1回であり、制御競合・実HTTP・retry検証は別途実施する。
+
+### 4.12 I1 実Prisma/SQLite transaction基礎検証（I1-V08）
+
+既存の `probe-mfa-sqlite-transactions.mjs` を `--repeat=20` で実行する。既存出力項目に検証副IDを対応付ける（runner/assert変更なし）。
+
+| 副ID | 出力項目 | 合格条件 |
+|---|---|---|
+| I1-V08-01 | rollbackPass | 未commit insertが残らず、連番再利用を確認 |
+| I1-V08-02 | atomicRollbackPass | 強制rollback後に行追加・失敗数の部分更新なし |
+| I1-V08-03 | concurrencyPass | 別プロセス2並行write×20組、全40行commit |
+| I1-V08-04 | crashPass | 未commit状態のrunner所有worker終了後に行が残らず、DB書込再開 |
+| I1-V08-05 | atomicOrderingPass | 失敗→成功→失敗の確定順序とカウンターを確認 |
+
+全5項目と総合pass=true、正常終了を要求する。20回は並行writeのみ、他項目各1回。合成ProbeEvent/ProbeStateによるエンジン基礎検証のため、現行MFA transaction helper、実認証データrollback、retry可能なエラー分類の合格証拠ではない。現行自動retry無効を維持する。V08未実施。共通Backups配下に一時DBとログを分離して実行する。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
