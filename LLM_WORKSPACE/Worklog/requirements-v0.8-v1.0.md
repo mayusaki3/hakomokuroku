@@ -1500,3 +1500,10 @@ URLは格納しない。
 - Device失敗回帰に廃止済みeventのassertが1件残っていたため、現行専用カウンターの一回のupsertと他更新/Cookieなしのassertへ修正（023-D01）。Device/Sessionの未使用旧event mockを除去。
 - 009-U04同一hash・異世代の非加算競合、024-U04 MAX通常消費、024-U05〜U12 verify/reissue/disable（2factor）MAX-1/MAX各境界の番号付きVitest計10件を追加。成功時BigInt更新/失敗時更新なしを確認する構成。詳細仕様4.8、競合計画更新。実DB rollbackやHTTP競合を代替しない。
 - 実測：変更TS6ファイルのNode type stripping後構文PASS、独立Node 33/33 PASS。追加10件・修正Device等の実Vitest、100%単体coverage、Prisma generate/実migration、型検査/buildは未実行。前回と同じ未成立gate。依存があるローカルcheckoutで明示選択の実単体→隔離SQLite API/実migrationへ進む。I2開始・本番実DB移行・GC有効化なし。HLDocS validator未実施。
+
+
+### 21.42 GC-R01-I1-V01 Windows実測・改行不一致切り分け（2026-12-26）
+
+- ユーザー提供PowerShellログ（50ab2bdへfast-forward、Prisma Client v6.18.0生成成功、Vitest v2.1.9 Istanbul）を確認。実8suite・97件中96 PASS、1 FAIL。ログイン7、TOTP13、disable20、reissue14、verify25、device8、session5の計92全PASS。schemaは4/5 PASS、MFA-MIG-003-S04のみFAIL。coverage集計出力なし、100%未確認。
+- 最古migrationの期待SHA256 d2b8c2d2c3f2c2c7dde8ce5de31bb0719757144d80e1bae8eb9115c886664eb8に対し実測47e3c6327e7b262c16c400d4960b75b12c9fe5b3ee4ba894f290767cc545f8a1。最新Git blobと歴史fixtureのLF checksum一致、LF→CRLFだけで実測hashを正確に再現。既存.gitattributesはmigration SQLをtext eol=lf指定済み。旧SQL・manifest・checksum assertは変更しない。隔離GitでCRLF→checkout-index --force→LF実測PASS。Windows実ファイルの確認は次回。
+- 修復前に全対象SQLのindexとHEAD一致、bodyがHEADのraw bytesと同一またはLF→CRLFのみであることを確認し、変更対象は共通Backups配下に保全してLFへ復元。それ以外の差異は停止。次工程は同一8suiteカバレッジ再実行（I1-V02）。実DB・migration履歴・GC変更なし。I1受入保留、I2未開始、HLDocS validator未実施。
