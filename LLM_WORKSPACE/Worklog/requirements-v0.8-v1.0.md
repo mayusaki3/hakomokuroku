@@ -1515,3 +1515,10 @@ URLは格納しない。
 - Istanbul実測（Stmts/Branches/Funcs/Lines）：password 94.44/95.83/100/94.11、login/totp 89.88/93.15/70/95.89、verify 98.27/97.22/100/100、reissue 97.87/95/100/100、disableとmfa-write-transaction各100/100/100/100、mfa-login-policy 100/95/100/100。全読込file集計76.42/79.54/70.31/80は対象外依存を含む。
 - 最新developを確認してCOV-001〜013を既存4suiteに追加（詳細仕様4.9）。残存入口/最終guard、cookie・全角、期限切れlock、claim異常、Recovery Code生成異常を網羅する追補。実装変更なし。変更TS4ファイルの型除去後構文PASS、Node独立33/33 PASS。追加13件・110件予定の実Vitest/100%カバレッジは未実施。
 - 次工程I1-V04で同一8suiteを実行し、実測対象coverage不足はlcovの未被覆分岐/関数を基に修正。I1受入保留。実Prisma rollback/移行、型検査/build、I2〜I4、本番DB/GC有効化は未実施。
+
+
+### 21.44 GC-R01-I1-V04 実単体110/110・対象全coverage100%
+
+- ユーザー提供Vitest 2.1.9 Istanbul実測：develop e52c55e対象、8suite/110件全PASS（password8、login/totp21、disable20、reissue16、verify27、device8、session5、schema5）。追加COV-001〜013全PASS。期待された異常系stderrはFAILでない。S04歴史checksum再確認PASS。
+- password/login/totp/verify/reissue/disableの5route、mfa-login-policy、mfa-write-transactionの計7対象ファイルはStatements/Branches/Functions/Lines各100%。全読込ファイル集計79.79/82.95/75/81.51で対象外既存依存含む（全repo100%ではない）。
+- I1の対象単体gate成立。I1全体は実Prisma migration/ledger/Client・隔離SQLite API/rollback認定、型検査/build未実測につき保留。次工程I1-V05は既存run-mfa-migration-sqlite.mjsによる実Prisma fresh/upgrade/redeploy/pre-publication DB-only復元。既存runnerの最新source確認済（5a8b0af77b539902268b303fa341e78561624da5）。I2・実DB移行・公開・GC有効化なし。HLDocS validator未実施。
