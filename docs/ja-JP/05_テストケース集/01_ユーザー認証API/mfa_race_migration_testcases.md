@@ -614,6 +614,17 @@ S01〜S05は実装後に同一assertのNode登録変換で5/5 PASS。U01〜U03�
 
 V03は97/97 PASS（実Vitest）、対象coverageは未達。追加13件はI1-V04で実行し、対象単体のStatements/Branches/Functions/Linesの100%を実測する。実DB競合・rollback・I2の代替ではない。
 
+
+### 4.10 I1 migration runnerの生成Clientプロセス分離
+
+| 副ID | テスト | 期待 |
+|---|---|---|
+| MFA-MIG-004-P01 | `mfa-migration-client-probe.selftest.mjs` | 合成Clientを別PIDで起動し、新規Userの世代0n、disconnectと終了を確認 |
+| MFA-MIG-004-P02 | 同上 | 同じディレクトリで別プロセスにより再検査し、更新済み世代7nを確認 |
+| MFA-MIG-004-P03 | 同上 | 期待世代の不一致・期待User不存在を失敗として扱う |
+
+I1-V05 Windows実測はMIG-001〜003 PASS、MIG-004 FAIL、MIG-006 DB-only未到達、cleanup EBUSY。旧runnerのnative engine保持が疑われるが原因は未確定。Client検査を子プロセスに分離し、失敗stepとcleanupを別記録する。独立P01〜P03は合成Clientで3/3 PASS。実Prisma/Windows上の再適用、非ゼロ世代保持、完全一致と正常cleanupはI1-V06で再測定する。既存親IDの合格条件は変更しない。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

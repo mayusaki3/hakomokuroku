@@ -11,7 +11,8 @@ import { spawnSync } from 'node:child_process';
 import { DatabaseSync, backup } from 'node:sqlite';
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { runMigrationClientProbe } from './mfa-migration-client-probe.mjs';
 import { assertPreserved, assertTarget, readMigrationState, assertIdentical } from './mfa-migration-oracle.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -29,10 +30,12 @@ if (process.argv.slice(2).join(' ') === '--list') {
 }
 assert.equal(process.argv.length, 2, 'No DB/path arguments allowed');
 let stage = 'target migration prerequisites';
+let step = 'schema and historical checksums';
 let workspace;
 
 /** Spawn only the local Prisma CLI; no shell, inherited DB URL or process logs. */
 function cli(directory, database, ...args) {
+  step = 'Prisma ' + args.join(' ');
   const result = spawnSync(process.execPath, [prisma, ...args, '--schema', join(directory, 'schema.prisma')], {
     cwd: directory, env: {...process.env, DATABASE_URL: dbUrl(database),
       PRISMA_GENERATE_SKIP_AUTOINSTALL: '1'},
@@ -74,24 +77,11 @@ async function prepare(directory, schema, names) {
     {recursive: true, errorOnExist: true, force: false});
 }
 
-/** Verify the generated target Client sees BigInt on new and migrated users. */
+/** Generate and load the client only in a short-lived child process. */
 async function checkClient(directory, database, createFresh, expected = new Map()) {
   cli(directory, database, 'generate');
-  const {PrismaClient} = await import(pathToFileURL(join(directory, 'client', 'index.js')).href);
-  const client = new PrismaClient({datasources: {db: {url: dbUrl(database)}}});
-  try {
-    if (createFresh) {
-      const user = await client.user.create({data: {id: 'fresh', userId: 'fresh', passwordHash: 'synthetic'},
-        select: {recoveryCodeGeneration: true}});
-      assert.equal(user.recoveryCodeGeneration, 0n, 'Client default mismatch');
-    }
-    const users = await client.user.findMany({select: {id: true, recoveryCodeGeneration: true}});
-    assert.ok(users.length > 0 && users.every(user => user.recoveryCodeGeneration === (expected.get(user.id) ?? 0n)),
-      'Client generation type/default mismatch');
-    assert.ok([...expected.keys()].every(id => users.some(user => user.id === id)), 'Expected fixture user missing');
-  } finally {
-    await client.$disconnect();
-  }
+  step = 'generated Client probe';
+  runMigrationClientProbe(directory,database,createFresh,expected);
 }
 
 try {
@@ -116,6 +106,7 @@ try {
   assert.match(originalSchema, /generator client\s*\{\s*provider\s*=\s*"prisma-client-js"\s*\}/);
   const schema = originalSchema.replace(/generator client\s*\{\s*provider\s*=\s*"prisma-client-js"\s*\}/,
     'generator client {\n  provider = "prisma-client-js"\n  output = "./client"\n}');
+  step = 'local Prisma CLI prerequisite';
   await stat(prisma);
   workspace = await mkdtemp(join(root, '.mfa-migration-test-'));
   const fresh = join(workspace, 'fresh');
@@ -128,6 +119,7 @@ try {
   cli(fresh, freshDb, 'migrate', 'deploy');
   cli(fresh, freshDb, 'migrate', 'status');
   await stat(freshDb);
+  step = 'fresh schema and ledger';
   const freshState = inspect(freshDb, db => {
     assertTarget(db);
     const result = readMigrationState(db);
@@ -135,6 +127,7 @@ try {
     return result;
   });
   await checkClient(fresh, freshDb, true);
+  step = 'fresh schema after Client creation';
   inspect(freshDb, assertTarget);
   console.log(JSON.stringify({id: ids[0], pass: true}));
 
@@ -145,6 +138,7 @@ try {
   cli(upgrade, upgradeDb, 'migrate', 'status');
   await stat(upgradeDb);
   const fixture = await readFile(join(fixtureDir, 'mfa-migration-fixture.sql'), 'utf8');
+  step = 'historical fixture and ledger';
   const before = inspect(upgradeDb, db => {
     db.exec(fixture);
     assert.equal(db.prepare('PRAGMA foreign_key_check').all().length, 0);
@@ -153,6 +147,7 @@ try {
     return result;
   });
   // Preserve the fully populated old DB in a private SQLite-consistent backup.
+  step = 'historical backup and comparison';
   const beforeFile = join(workspace, 'before.sqlite');
   const oldSource = new DatabaseSync(upgradeDb);
   try { await backup(oldSource, beforeFile); }
@@ -162,6 +157,7 @@ try {
     {recursive: true, errorOnExist: true, force: false});
   cli(upgrade, upgradeDb, 'migrate', 'deploy');
   cli(upgrade, upgradeDb, 'migrate', 'status');
+  step = 'upgraded schema ledger and data preservation';
   const after = inspect(upgradeDb, db => {
     assertTarget(db);
     const result = readMigrationState(db);
@@ -173,11 +169,13 @@ try {
   console.log(JSON.stringify({id: ids[1], pass: true}));
 
   stage = 'MFA-MIG-003';
+  step = 'fresh versus upgraded schema';
   assert.ok(isDeepStrictEqual(after.catalog, freshState.catalog) &&
     isDeepStrictEqual(after.tables, freshState.tables), 'Fresh and migrated schema differ');
   console.log(JSON.stringify({id: ids[2], pass: true}));
 
   stage = 'MFA-MIG-004';
+  step = 'seed nonzero generation';
   const rerunBaseline = inspect(upgradeDb, db => {
     const result = db.prepare('UPDATE "User" SET recoveryCodeGeneration=7 WHERE id=?').run('mfa-r');
     assert.equal(result.changes, 1, 'Generation fixture missing');
@@ -185,6 +183,7 @@ try {
   });
   cli(upgrade, upgradeDb, 'migrate', 'deploy');
   cli(upgrade, upgradeDb, 'migrate', 'status');
+  step = 'redeploy snapshot equality and integrity';
   inspect(upgradeDb, db => {
     assertIdentical(rerunBaseline, readMigrationState(db));
     assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
@@ -194,6 +193,7 @@ try {
   console.log(JSON.stringify({id: ids[3], pass: true}));
 
   stage = ids[4];
+  step = 'prepare restored historical database';
   // Pre-publication fault rehearsal: restore to a new isolated location.
   // Historical migration status and exact old schema/ledger/data must match
   // before retrying the target. No running service or external release is used.
@@ -202,11 +202,13 @@ try {
   await prepare(restored, schema, history.map(entry => entry.name));
   await cp(beforeFile, restoredDb, {force: false, errorOnExist: true});
   cli(restored, restoredDb, 'migrate', 'status');
+  step = 'restored historical snapshot comparison';
   inspect(restoredDb, db => assertIdentical(before, readMigrationState(db)));
   await cp(join(source, 'migrations', name), join(restored, 'migrations', name),
     {recursive: true, errorOnExist: true, force: false});
   cli(restored, restoredDb, 'migrate', 'deploy');
   cli(restored, restoredDb, 'migrate', 'status');
+  step = 'restored target schema ledger and data preservation';
   inspect(restoredDb, db => {
     assertTarget(db);
     const result = readMigrationState(db);
@@ -217,8 +219,16 @@ try {
   console.log(JSON.stringify({id: ids[4], pass: true, scope: 'DB only'}));
 } catch (error) {
   // Do not emit DB row contents, credentials, process stderr, or SQL parameters.
-  console.error(JSON.stringify({pass: false, stage, prerequisite: stage === 'target migration prerequisites', kind: error?.name ?? 'Error', code: error?.code ?? null}));
+  console.error(JSON.stringify({pass: false, stage, step, prerequisite: stage === 'target migration prerequisites', kind: error?.name ?? 'Error', code: error?.code ?? null}));
   process.exitCode = 1;
 } finally {
-  if (workspace) await rm(workspace, {recursive: true, force: true});
+  if (workspace) {
+    try {
+      await rm(workspace, {recursive: true, force: true, maxRetries: 5, retryDelay: 100});
+    } catch (error) {
+      // Cleanup is independently reported; never hide the primary failed step.
+      console.error(JSON.stringify({pass:false, stage:'cleanup', kind:error?.name ?? 'Error', code:error?.code ?? null}));
+      process.exitCode = 1;
+    }
+  }
 }

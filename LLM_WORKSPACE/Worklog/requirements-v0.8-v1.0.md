@@ -1522,3 +1522,11 @@ URLは格納しない。
 - ユーザー提供Vitest 2.1.9 Istanbul実測：develop e52c55e対象、8suite/110件全PASS（password8、login/totp21、disable20、reissue16、verify27、device8、session5、schema5）。追加COV-001〜013全PASS。期待された異常系stderrはFAILでない。S04歴史checksum再確認PASS。
 - password/login/totp/verify/reissue/disableの5route、mfa-login-policy、mfa-write-transactionの計7対象ファイルはStatements/Branches/Functions/Lines各100%。全読込ファイル集計79.79/82.95/75/81.51で対象外既存依存含む（全repo100%ではない）。
 - I1の対象単体gate成立。I1全体は実Prisma migration/ledger/Client・隔離SQLite API/rollback認定、型検査/build未実測につき保留。次工程I1-V05は既存run-mfa-migration-sqlite.mjsによる実Prisma fresh/upgrade/redeploy/pre-publication DB-only復元。既存runnerの最新source確認済（5a8b0af77b539902268b303fa341e78561624da5）。I2・実DB移行・公開・GC有効化なし。HLDocS validator未実施。
+
+
+### 21.45 GC-R01-I1-V05 実Prisma移行3件PASS・再適用FAIL・検証runner修正（2026-12-26）
+
+- ユーザー提供Node 24.15.0 Windows実測：MIG-001〜003 PASS、MIG-004 AssertionError（ERR_ASSERTION）、MIG-006 DB-only未到達。終了時runner専用upgradeディレクトリの削除でEBUSY。旧runnerは同一親プロセス内で生成Client/native engineを読み込み、disconnect後に同じupgrade/clientを再生成していた。DLL残存lockが疑われるが、旧ログはassert箇所とlock所有者を特定できないため原因未確定。
+- 生成Client検査を短命子プロセスへ分離し、終了後に再生成/削除。機密を含まないstep名、cleanupの有限retryと独立FAIL報告を追加。実DB/SQL/台帳/保持比較の合格条件を緩和しない。詳細テスト仕様4.10、競合計画へ記録。
+- P01〜P03の先行テストでhelper未存在RED→実装後3/3 PASS。合成Clientによるプロセス分離・非ゼロ世代・不一致拒否の独立実測。独立Node累計36/36 PASS、probe親wrapper line/branch/function各100%（子プロセスの文字列内コード個別計測なし）。runner構文・一覧PASS、作業環境の実Prisma CLI不在につき実移行再実行はWindowsのI1-V06待ち。
+- 本番実装・履歴SQL・サービスDBは変更しない。I1全体受入保留、I2未開始、GC/公開未承認。HLDocS validator未実施。
