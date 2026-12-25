@@ -1561,3 +1561,11 @@ URLは格納しない。
 - V10：最新の実SQLite API suite、helper、launcher、依存定義を参照し詳細仕様4.14に番号付き2件を先行定義。独立SQLite接続による書込予約保持時の現行helper拒否（callback0回）、現行helperの実先行更新後の期限超過（callback1回）を測定。固定fixtureの全状態比較とロック解除/期限超過後の明示的な新規helper処理復帰、機密を含まないエラー種別・コード・発生段階を確認。
 - コード番号単独でretry安全性を認定しない。実測後に分類判断。自動retry無効のまま、本番実装/履歴SQL/サービスDB変更なし。I1全体受入保留、I2/GC/公開未承認。V10実測・型検査/build未完了。HLDocS validator未実施。
 - V10追加TypeScriptはNode型除去後構文確認PASS。独立native SQLite 2接続のBEGIN IMMEDIATE保持・競合拒否・解除後書込の基礎probe PASS（実Prismaではない）。web依存不在のため実Vitest/Prisma未実行。型検査ではない。
+
+
+### 21.50 GC-R01-I1-V10 実競合・期限超過16/16 PASS・retry方針判断待ち（2026-12-26）
+
+- ユーザー提供Vitest 2.1.9ログ：16/16 PASS（12930ms）、隔離DBはGC-R01-I1-V10/temp配下。V10-01 P1008/PrismaClientKnownRequestError、before-operation、calls=0、engineCode=null、5553ms。V10-02 P2028/同種、post-deadline-query、calls=1、engineCode=null、6576ms。両件とも全状態不変と明示的な新規helper書込み復帰合格。V09-02 P2002も再確認。checkout SHA直接出力なし。
+- 現行write helper、競合・詳細テスト仕様、正本個別login/totp API（3a0d835a9cdacccb189dca4c757e6388005f4b30、7.1〜7.6/追記）照合。エラー番号単独ではretry安全性認定しない。実測は競合時operation未呼出と操作開始後期限超過rollbackであり、未確定commitの結果分類は別。
+- 次方針案（未承認）：A=実測P1008かつoperation callback開始前、失敗transactionの終了確認済みのみに1回追加試行を限定（推奨）。受付候補を保持し最終時刻・状態を再確認。operation開始後P1008、P2028、P2002、不明error/commit成否不明は対象外。B=操作開始後も事前にrollback確証を得た個別エラーのみ拡張（追加検証必要）。C=全retry無効継続（既定の競合/再試行gateを満たさない）。上限・待機実装・テストは承認後決定。I2の制御rollback後retryケースは未達のまま扱う。
+- 正本API・本番コード・履歴SQL・サービスDB変更なし。自動retry無効を維持。I1全体受入保留、I2未開始、型検査/build未実施、GC/公開未承認、HLDocS validator未実施。

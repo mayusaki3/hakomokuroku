@@ -694,6 +694,9 @@ I1-V09 Windows実測：Vitest 2.1.9、既存10件＋追加4件の14/14 PASS。P2
 
 エラー種別、Prismaコード、取得可能な安全なengineコード、発生段階、callback回数のみ出力する。実測前に競合コードを固定しない。Prisma request error以外、故障未発生、callback回数異常、部分更新、新規書込失敗は不合格。V10は測定であり、自動retry許可リストや未確定commit復元の認定ではない。現行自動retry無効、本番コード不変。既存隔離launcherで16件全PASSを要求、実測待ち。
 
+
+I1-V10 Windows実測：Vitest 2.1.9、16/16 PASS。V10-01 P1008、before-operation、calls=0（5553ms）、V10-02 P2028、post-deadline-query、calls=1（6576ms）。いずれもPrismaClientKnownRequestError、engineCode=null、全スナップショット不変、新規書込正常。P2002も再確認。checkout SHA直接出力なし。未確定commitの再試行許可は認定しない。候補方針A（未承認）はP1008かつoperation開始前・transaction失敗終了済みのみに追加1回を限定。P2028/P2002・operation開始後P1008・不明errorは対象外。承認後に実装前の追加番号付き分類/回数/実DB回帰試験を定義する。025/016の制御競合・再試行親IDは未合格。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
