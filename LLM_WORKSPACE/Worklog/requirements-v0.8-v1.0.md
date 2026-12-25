@@ -1507,3 +1507,11 @@ URLは格納しない。
 - ユーザー提供PowerShellログ（50ab2bdへfast-forward、Prisma Client v6.18.0生成成功、Vitest v2.1.9 Istanbul）を確認。実8suite・97件中96 PASS、1 FAIL。ログイン7、TOTP13、disable20、reissue14、verify25、device8、session5の計92全PASS。schemaは4/5 PASS、MFA-MIG-003-S04のみFAIL。coverage集計出力なし、100%未確認。
 - 最古migrationの期待SHA256 d2b8c2d2c3f2c2c7dde8ce5de31bb0719757144d80e1bae8eb9115c886664eb8に対し実測47e3c6327e7b262c16c400d4960b75b12c9fe5b3ee4ba894f290767cc545f8a1。最新Git blobと歴史fixtureのLF checksum一致、LF→CRLFだけで実測hashを正確に再現。既存.gitattributesはmigration SQLをtext eol=lf指定済み。旧SQL・manifest・checksum assertは変更しない。隔離GitでCRLF→checkout-index --force→LF実測PASS。Windows実ファイルの確認は次回。
 - 修復前に全対象SQLのindexとHEAD一致、bodyがHEADのraw bytesと同一またはLF→CRLFのみであることを確認し、変更対象は共通Backups配下に保全してLFへ復元。それ以外の差異は停止。次工程は同一8suiteカバレッジ再実行（I1-V02）。実DB・migration履歴・GC変更なし。I1受入保留、I2未開始、HLDocS validator未実施。
+
+
+### 21.43 GC-R01-I1-V02/V03 Windows改行解消・実単体97/97・coverage追補
+
+- V02ではcheckout-index --force後も旧SQLのCRLF hashが維持され96/97。V03ではHEAD blobとの厳密照合・外部backup後、直接bytes復元により11件検証/8件復元に成功、Vitest 8suite 97/97 PASS。旧10件のchecksum S04含む。SQL内容・歴史manifest・本番DBへの変更なし。
+- Istanbul実測（Stmts/Branches/Funcs/Lines）：password 94.44/95.83/100/94.11、login/totp 89.88/93.15/70/95.89、verify 98.27/97.22/100/100、reissue 97.87/95/100/100、disableとmfa-write-transaction各100/100/100/100、mfa-login-policy 100/95/100/100。全読込file集計76.42/79.54/70.31/80は対象外依存を含む。
+- 最新developを確認してCOV-001〜013を既存4suiteに追加（詳細仕様4.9）。残存入口/最終guard、cookie・全角、期限切れlock、claim異常、Recovery Code生成異常を網羅する追補。実装変更なし。変更TS4ファイルの型除去後構文PASS、Node独立33/33 PASS。追加13件・110件予定の実Vitest/100%カバレッジは未実施。
+- 次工程I1-V04で同一8suiteを実行し、実測対象coverage不足はlcovの未被覆分岐/関数を基に修正。I1受入保留。実Prisma rollback/移行、型検査/build、I2〜I4、本番DB/GC有効化は未実施。

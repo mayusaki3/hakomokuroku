@@ -327,4 +327,42 @@ describe('AUTH_TOTP_RECOVERY_REISSUE (POST /api/auth/totp/recovery/reissue)', ()
     }
   });
 
+
+  it("MFA-RACE-COV-012: colliding generated recovery codes do not replace the old set", async () => {
+    const { default: crypto } = await import("node:crypto");
+    vi.mocked(requireUserId).mockResolvedValueOnce("U1");
+    (prisma.user.findUnique as any).mockResolvedValueOnce({
+      id: "U1", totpEnabled: true, totpSecretEnc: "enc-secret",
+      recoveryCodes: ["oldhash"], recoveryCodeGeneration: 1n, totpFailCount: 0, lockUntil: null,
+    });
+    vi.mocked(verifyTotpCode).mockResolvedValueOnce(true);
+    const random = vi.spyOn(crypto, "randomBytes").mockImplementation(
+      (() => Buffer.alloc(8)) as typeof crypto.randomBytes,
+    );
+    try {
+      const res = await POST(new Request(url, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: "123456" }),
+      }));
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ ok: false, error: "internal_error" });
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    } finally {
+      random.mockRestore();
+    }
+  });
+
+  it("MFA-RACE-COV-013: enabled MFA without a secret cannot reissue", async () => {
+    vi.mocked(requireUserId).mockResolvedValueOnce("U1");
+    (prisma.user.findUnique as any).mockResolvedValueOnce({
+      id: "U1", totpEnabled: true, totpSecretEnc: null,
+      recoveryCodes: ["oldhash"], recoveryCodeGeneration: 1n, totpFailCount: 0, lockUntil: null,
+    });
+    const res = await POST(new Request(url, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: "123456" }),
+    }));
+    expect(res.status).toBe(409);
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+
 });

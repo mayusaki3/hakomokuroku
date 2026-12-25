@@ -193,4 +193,27 @@ describe("POST /api/auth/login", () => {
       vi.useRealTimers();
     }
   });
+
+  it("MFA-RACE-COV-001: password input guards and inactive user never issue a session", async () => {
+    const { POST } = await import("../src/app/api/auth/login/route");
+    const invalid = [
+      new Request("http://localhost/api/auth/login", { method: "POST" }),
+      new Request("http://localhost/api/auth/login", { method: "POST", headers: { "content-type": "text/plain" }, body: "{}" }),
+      new Request("http://localhost/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: "{" }),
+      makeJsonRequest([]),
+    ];
+    for (const req of invalid) {
+      const res = await POST(req);
+      expect(res.status).toBe(400);
+      expect(await readJson(res)).toEqual({ ok: false, error: "invalid_request" });
+    }
+    prismaMock.__state.users.get("U1")!.isActive = false;
+    const res = await POST(makeJsonRequest({ userId: "U1", password: "P@ssw0rd" }));
+    expect(res.status).toBe(401);
+    expect(res.headers.get("set-cookie")).toBeNull();
+    expect(prismaMock.prisma.loginChallenge.create).not.toHaveBeenCalled();
+    expect(prismaMock.prisma.authSession.create).not.toHaveBeenCalled();
+  });
+
+
 });

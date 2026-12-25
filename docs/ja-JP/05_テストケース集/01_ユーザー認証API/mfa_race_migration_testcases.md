@@ -600,6 +600,20 @@ S01〜S05は実装後に同一assertのNode登録変換で5/5 PASS。U01〜U03�
 
 10件追加、既存Device失敗1件のassert更新。Session/Deviceの旧event mock残骸を除去。モックで受付・最終状態または更新引数を確認する単体試験であり、実DB rollbackや並列順序、I2の制御gateの証拠にはならない。2026-12-25現在、6変更テストファイルの型除去後構文確認と独立Node 33/33のみ実測、Vitest/型検査/実依存は未実行。I1の合格保留。
 
+### 4.9 I1単体カバレッジ追補
+
+| 副ID | 対象 | 期待 |
+|---|---|---|
+| MFA-RACE-COV-001 | password | 不正入力400、inactive 401、Challenge/Sessionなし |
+| MFA-RACE-COV-002〜003 | login/totp | 不正入力400・transactionなし、User不存在/無効/秘密鍵なし401、更新なし |
+| MFA-RACE-COV-004〜005 | login/totp | 最終owner/secret変更404・更新なし、全角TOTP成功・既存CookieからSession失効 |
+| MFA-RACE-COV-006〜007 | login/totp | 不正形式/無効Codeの1回加算、期限切れlockの再加算1回目 |
+| MFA-RACE-COV-008〜009 | login/totp | claim 0件異常500・Sessionなし、最終Recovery Code集合の異常/消費済404・非加算 |
+| MFA-RACE-COV-010〜011 | verify | 生成Code重複又は長さ不正500、発行・設定更新なし |
+| MFA-RACE-COV-012〜013 | reissue | 生成衝突500、秘密鍵不存在409、旧集合更新なし |
+
+V03は97/97 PASS（実Vitest）、対象coverageは未達。追加13件はI1-V04で実行し、対象単体のStatements/Branches/Functions/Linesの100%を実測する。実DB競合・rollback・I2の代替ではない。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

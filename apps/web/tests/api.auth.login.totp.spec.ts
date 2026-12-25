@@ -392,4 +392,107 @@ describe("POST /api/auth/login/totp", () => {
     expect(prismaMock.prisma.authSession.create).not.toHaveBeenCalled();
   });
 
+
+  it("MFA-RACE-COV-002: malformed MFA requests never enter a transaction", async () => {
+    const requests = [
+      new Request("http://localhost/api/auth/login/totp", { method: "POST" }),
+      new Request("http://localhost/api/auth/login/totp", { method: "POST", headers: { "content-type": "text/plain" }, body: "{}" }),
+      new Request("http://localhost/api/auth/login/totp", { method: "POST", headers: { "content-type": "application/json" }, body: "{" }),
+      makeJsonRequest([]), makeJsonRequest(1), makeJsonRequest({ challengeId: "", code: "123456" }),
+    ];
+    for (const req of requests) {
+      const res = await POST(req);
+      expect(res.status).toBe(400);
+      expect(await readJson(res)).toEqual({ ok: false, error: "invalid_request" });
+      expect(res.headers.get("set-cookie")).toBeNull();
+    }
+    expect(prismaMock.prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("MFA-RACE-COV-003: missing, inactive, disabled and secretless users are rejected", async () => {
+    for (const change of [null, { isActive: false }, { totpEnabled: false }, { totpSecretEnc: null }]) {
+      const row = { ...prismaMock.__state.users.get("db_u1")!, ...change };
+      prismaMock.prisma.user.findUnique.mockResolvedValueOnce(change === null ? null : row);
+      const res = await POST(makeJsonRequest({ challengeId: "C1", code: "123456" }));
+      expect(res.status).toBe(401);
+      expect(await readJson(res)).toEqual({ ok: false, error: "unauthorized" });
+      expect(res.headers.get("set-cookie")).toBeNull();
+    }
+    expect(prismaMock.prisma.mfaLoginAttempt.upsert).not.toHaveBeenCalled();
+    expect(prismaMock.prisma.loginChallenge.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("MFA-RACE-COV-004: changed challenge owner or secret rejects the admitted candidate", async () => {
+    const user = prismaMock.__state.users.get("db_u1")!;
+    const challenge = prismaMock.__state.challenges.get("C1")!;
+    prismaMock.prisma.loginChallenge.findUnique.mockResolvedValueOnce({ ...challenge })
+      .mockResolvedValueOnce({ ...challenge, userId: "other-user" });
+    let res = await POST(makeJsonRequest({ challengeId: "C1", code: "123456" }));
+    expect(res.status).toBe(404);
+    expect(res.headers.get("set-cookie")).toBeNull();
+    prismaMock.prisma.user.findUnique.mockResolvedValueOnce({ ...user })
+      .mockResolvedValueOnce({ ...user, totpSecretEnc: "REPLACED_SECRET" });
+    res = await POST(makeJsonRequest({ challengeId: "C1", code: "123456" }));
+    expect(res.status).toBe(404);
+    expect(res.headers.get("set-cookie")).toBeNull();
+    expect(prismaMock.prisma.mfaLoginAttempt.upsert).not.toHaveBeenCalled();
+    expect(prismaMock.prisma.authSession.create).not.toHaveBeenCalled();
+    expect(prismaMock.prisma.loginChallenge.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("MFA-RACE-COV-005: full-width TOTP and previous session cookie", async () => {
+    const { revokeSession } = await import("@/server/auth");
+    const req = new Request("http://localhost/api/auth/login/totp", {
+      method: "POST", headers: { "content-type": "application/json", cookie: "other=1; hk_session=old-token" },
+      body: JSON.stringify({ challengeId: "C1", code: "１２３４５６" }),
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    expect(otplibMock.check).toHaveBeenCalledWith("123456", "SECRET");
+    expect(revokeSession).toHaveBeenCalledWith("old-token");
+  });
+
+  it("MFA-RACE-COV-006: invalid TOTP format and null recovery set count only one failure", async () => {
+    prismaMock.__state.users.get("db_u1")!.recoveryCodes = null;
+    const res = await POST(makeJsonRequest({ challengeId: "C1", code: "123", recoveryCode: "not-issued" }));
+    expect(res.status).toBe(400);
+    expect(otplibMock.check).not.toHaveBeenCalled();
+    expect(prismaMock.__state.attempts.get("db_u1")?.failCount).toBe(1);
+    expect(prismaMock.prisma.authSession.create).not.toHaveBeenCalled();
+  });
+
+  it("MFA-RACE-COV-007: expired dedicated lock restarts consecutive failures at one", async () => {
+    prismaMock.__state.attempts.set("db_u1", { userId: "db_u1", failCount: 5, lockedUntil: new Date(Date.now() - 60000) });
+    const res = await POST(makeJsonRequest({ challengeId: "C1", code: "000000" }));
+    expect(res.status).toBe(400);
+    expect(prismaMock.__state.attempts.get("db_u1")).toEqual({ userId: "db_u1", failCount: 1, lockedUntil: null });
+  });
+
+  it("MFA-RACE-COV-008: unexpected zero final claim fails without issuing a session", async () => {
+    prismaMock.prisma.loginChallenge.updateMany.mockResolvedValueOnce({ count: 0 });
+    const res = await POST(makeJsonRequest({ challengeId: "C1", code: "123456" }));
+    expect(res.status).toBe(500);
+    expect(await readJson(res)).toEqual({ ok: false, error: "internal_error" });
+    expect(res.headers.get("set-cookie")).toBeNull();
+    expect(prismaMock.prisma.user.update).not.toHaveBeenCalled();
+    expect(prismaMock.prisma.authSession.create).not.toHaveBeenCalled();
+  });
+
+  it("MFA-RACE-COV-009: admitted recovery hash absent or invalid in final snapshot is non-counted", async () => {
+    const recoveryCode = "RECOVERY-OLD";
+    const hash = crypto.createHash("sha256").update(recoveryCode).digest("hex");
+    const user = prismaMock.__state.users.get("db_u1")!;
+    for (const codes of [null, []]) {
+      prismaMock.prisma.user.findUnique.mockResolvedValueOnce({ ...user, recoveryCodes: [hash] })
+        .mockResolvedValueOnce({ ...user, recoveryCodes: codes });
+      const res = await POST(makeJsonRequest({ challengeId: "C1", recoveryCode }));
+      expect(res.status).toBe(404);
+      expect(res.headers.get("set-cookie")).toBeNull();
+    }
+    expect(prismaMock.prisma.mfaLoginAttempt.upsert).not.toHaveBeenCalled();
+    expect(prismaMock.prisma.loginChallenge.updateMany).not.toHaveBeenCalled();
+    expect(prismaMock.prisma.authSession.create).not.toHaveBeenCalled();
+  });
+
+
 });

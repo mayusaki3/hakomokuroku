@@ -403,4 +403,18 @@ describe('AUTH_TOTP_VERIFY (POST /api/auth/totp/verify)', () => {
     }
   });
 
+
+  it.each([
+    ["MFA-RACE-COV-010", Array(10).fill("duplicate")],
+    ["MFA-RACE-COV-011", [...Array.from({ length: 10 }, (_, i) => "rc" + i), "rc0"]],
+  ] as const)("%s: invalid generated recovery set is not persisted", async (_id, codes) => {
+    generateRecoveryCodesMock.mockReturnValueOnce(codes);
+    const POST = await importRoutePOST();
+    const res = await POST(makeReq({ code: "123456" }));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ ok: false, error: "internal_error" });
+    expect(prismaMock.user.update).not.toHaveBeenCalled();
+  });
+
+
 });
