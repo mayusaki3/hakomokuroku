@@ -1530,3 +1530,10 @@ URLは格納しない。
 - 生成Client検査を短命子プロセスへ分離し、終了後に再生成/削除。機密を含まないstep名、cleanupの有限retryと独立FAIL報告を追加。実DB/SQL/台帳/保持比較の合格条件を緩和しない。詳細テスト仕様4.10、競合計画へ記録。
 - P01〜P03の先行テストでhelper未存在RED→実装後3/3 PASS。合成Clientによるプロセス分離・非ゼロ世代・不一致拒否の独立実測。独立Node累計36/36 PASS、probe親wrapper line/branch/function各100%（子プロセスの文字列内コード個別計測なし）。runner構文・一覧PASS、作業環境の実Prisma CLI不在につき実移行再実行はWindowsのI1-V06待ち。
 - 本番実装・履歴SQL・サービスDBは変更しない。I1全体受入保留、I2未開始、GC/公開未承認。HLDocS validator未実施。
+
+
+### 21.46 GC-R01-I1-V06 Windows実Prisma再検証5/5 PASS（2026-12-26）
+
+- ユーザー提供ログ：develop e52c55e→f591cfb fast-forward成功。隔離run-mfa-migration-sqlite.mjsでMFA-MIG-001、002、003、004、006(pre-publication DB)の5件全PASS。cleanupエラー報告なし。ログ保存先 D:\WORKPLACE\M1SH\DEV\Backups\hakomokuroku\GC-R01-I1-V06\migration-test.log。
+- fresh/upgrade、歴史/新台帳とSQL checksum、保持データ、fresh/upgrade schema同値、非ゼロ世代保持を含む再適用不変、旧DB復元と再適用のrunner範囲を実測。V05の観測異常は修正後の本実行で再発なし。ただし旧assert箇所・DLL lock所有者の確証なし。MIG-006全体のrelease復元、MIG-005/007/008、本番移行を合格扱いしない。
+- 次工程I1-V07：最新のrun-mfa-api-sqlite.mjs（4cd90d758668942fd8a776f65d7e9557a2f705ab）とapi.auth.login.totp.sqlite.spec.ts（ced51f2a6c82d2b61bf5ad7efc45a7d77bb8eb06）を確認。既存10件を1回実行（詳細仕様4.11に番号対応）。実Prisma/SQLiteの直接route呼出し、TOTP/crypto/device mockあり。I2の実HTTP制御gate・実rollback/retry分類・型検査/buildの代替ではない。プロセス限定TEMP/TMPを共通Backups配下へ設定し、終了後復元する。I1全体受入保留、I2未開始、GC/公開未承認。HLDocS validator未実施。

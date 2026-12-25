@@ -625,6 +625,28 @@ V03は97/97 PASS（実Vitest）、対象coverageは未達。追加13件はI1-V04
 
 I1-V05 Windows実測はMIG-001〜003 PASS、MIG-004 FAIL、MIG-006 DB-only未到達、cleanup EBUSY。旧runnerのnative engine保持が疑われるが原因は未確定。Client検査を子プロセスに分離し、失敗stepとcleanupを別記録する。独立P01〜P03は合成Clientで3/3 PASS。実Prisma/Windows上の再適用、非ゼロ世代保持、完全一致と正常cleanupはI1-V06で再測定する。既存親IDの合格条件は変更しない。
 
+
+I1-V06のWindows実測（f591cfb）ではMIG-001〜004、MIG-006(pre-publication DB)の5件全PASS、cleanupエラー報告なし。MIG-006のrelease復元とMIG-005/007/008は別途検証する。V05の詳細原因は未確定。
+
+### 4.11 I1 実Prisma/SQLite API回帰（I1-V07）
+
+既存の `run-mfa-api-sqlite.mjs` が隔離DBを作成し、`api.auth.login.totp.sqlite.spec.ts` の10件を実行する。既存テストの順序に検証副IDを対応付ける（テスト本体・assert変更なし）。
+
+| 副ID | 既存テストの確認対象 |
+|---|---|
+| I1-V07-01 | 同一Challengeの並行5失敗、各1回加算、lock |
+| I1-V07-02 | 異なるChallengeで同一Userのlock共有 |
+| I1-V07-03 | 同一Recovery Codeの並行消費は最大1回、非制御競合の敗者分類 |
+| I1-V07-04 | 不正Challengeは非加算 |
+| I1-V07-05 | Device紐付け失敗時のSession失効 |
+| I1-V07-06 | lock期限の厳密なミリ秒境界 |
+| I1-V07-07 | 期限直前の失敗でlock延長なし |
+| I1-V07-08 | 期限切れ後の失敗と成功 |
+| I1-V07-09 | 他Userのlock非干渉 |
+| I1-V07-10 | 成功時MFA失敗クリアと登録用カウンター保持 |
+
+合格条件は初回1回の10件全PASS。V07は未実施。隔離DBの準備はdb pushであり、実migration検証ではない。実Prisma/SQLiteだが直接route呼出しでTOTP/crypto/deviceはmock使用。実HTTP、制御順序別結果、エンジンrollback/retry判定の合格とはしない。共通Backupsにログを保存し、runnerの一時DBも当該実行の環境変数でBackups配下へ隔離する。サービスDBは対象外。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
