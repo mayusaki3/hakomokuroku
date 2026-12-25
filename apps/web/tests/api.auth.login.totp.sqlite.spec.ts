@@ -29,6 +29,7 @@ vi.mock('@/server/device-login', () => ({
 const db = new PrismaClient({ datasources: { db: { url: dbUrl } } });
 vi.mock('@/server/prisma', () => ({ prisma: db }));
 const { POST } = await import('../src/app/api/auth/login/totp/route');
+const { mfaWriteTransaction } = await import('../src/server/mfa-write-transaction');
 const { isMfaLoginLocked, recordMfaLoginFailure } = await import('../src/server/mfa-login-attempt');
 function request(challengeId: string, code: string, recoveryCode?: string): Request {
   return new Request('http://localhost/api/auth/login/totp', {
@@ -47,6 +48,20 @@ async function challenge(id: string, userId: string) {
   await db.loginChallenge.create({
     data: { id, userId, expiresAt: new Date(Date.now() + 600000) },
   });
+}
+
+/**
+ * Capture complete persisted auth state for a synthetic user.
+ * Compare only in the test; never print tokens, hashes or secret fields.
+ */
+async function authSnapshot(id: string) {
+  const [user, challenges, attempt, sessions] = await Promise.all([
+    db.user.findUniqueOrThrow({ where: { id } }),
+    db.loginChallenge.findMany({ where: { userId: id }, orderBy: { id: 'asc' } }),
+    db.mfaLoginAttempt.findUnique({ where: { userId: id } }),
+    db.authSession.findMany({ where: { userId: id }, orderBy: { id: 'asc' } }),
+  ]);
+  return { user, challenges, attempt, sessions };
 }
 
 describe('MFA API with isolated SQLite (no Prisma mock)', () => {
@@ -221,5 +236,114 @@ describe('MFA API with isolated SQLite (no Prisma mock)', () => {
     expect(attempt.failCount).toBe(0);
     expect(attempt.lockedUntil).toBeNull();
     expect((await db.user.findUniqueOrThrow({ where: { id: 'mfa_api_c' } })).totpFailCount).toBe(2);
+  });
+
+
+  it('I1-V09-01: real MFA helper rolls back on callback exception without retry', async () => {
+    const id = 'mfa_v09_callback';
+    await user(id);
+    await challenge('v09-callback', id);
+    const before = await authSnapshot(id);
+    const fault = new Error('TEST_MFA_CALLBACK_ROLLBACK');
+    let calls = 0;
+    // Exercise the real writer reservation followed by two actual writes.
+    await expect(mfaWriteTransaction(async tx => {
+      calls++;
+      await tx.user.update({ where: { id }, data: { recoveryCodeGeneration: 1n } });
+      await tx.loginChallenge.update({ where: { id: 'v09-callback' }, data: { used: true } });
+      throw fault;
+    })).rejects.toBe(fault);
+    expect(calls).toBe(1);
+    expect(await authSnapshot(id)).toEqual(before);
+  });
+
+  it('I1-V09-02: real unique constraint error rolls back prior writes without retry', async () => {
+    const id = 'mfa_v09_unique';
+    await user(id);
+    await challenge('v09-unique', id);
+    const before = await authSnapshot(id);
+    let calls = 0;
+    // Force an actual unique-key violation, not a fabricated Prisma error.
+    await expect(mfaWriteTransaction(async tx => {
+      calls++;
+      await tx.user.update({ where: { id }, data: { recoveryCodeGeneration: 1n } });
+      await tx.loginChallenge.update({ where: { id: 'v09-unique' }, data: { used: true } });
+      await tx.user.create({ data: { id, userId: id, passwordHash: 'duplicate-fixture' } });
+    })).rejects.toMatchObject({ name: 'PrismaClientKnownRequestError', code: 'P2002' });
+    expect(calls).toBe(1);
+    expect(await authSnapshot(id)).toEqual(before);
+    console.log('I1-V09-02: P2002; callback invoked once; snapshot unchanged');
+  });
+
+  it('I1-V09-03: final reset failure rolls back recovery login and issued session', async () => {
+    const id = 'mfa_v09_success';
+    const code = 'ISOLATED-V09-RECOVERY';
+    const hash = createHash('sha256').update(code).digest('hex');
+    await user(id);
+    await db.user.update({ where: { id }, data: { recoveryCodes: [hash], recoveryCodeGeneration: 7n } });
+    await challenge('v09-success', id);
+    await db.mfaLoginAttempt.create({ data: { userId: id, failCount: 2 } });
+    const before = await authSnapshot(id);
+    // Static SQL on the disposable DB; abort the last write after the preceding
+    // claim, recovery-code consumption, User update and Session insert.
+    await db.$executeRawUnsafe(`
+      CREATE TRIGGER "v09_abort_reset" AFTER UPDATE ON "MfaLoginAttempt"
+      WHEN NEW."userId" = 'mfa_v09_success' AND NEW."failCount" = 0
+      BEGIN SELECT RAISE(ABORT, 'TEST_MFA_RESET_ROLLBACK'); END
+    `);
+    try {
+      const response = await POST(request('v09-success', '000000', code));
+      expect(response.status).toBe(500);
+      expect(response.headers.get('set-cookie')).toBeNull();
+      expect(await authSnapshot(id)).toEqual(before);
+    } finally {
+      await db.$executeRawUnsafe('DROP TRIGGER "v09_abort_reset"');
+    }
+
+    // Explicitly submit a new request after removing the fault; not auto-retry.
+    const response = await POST(request('v09-success', '000000', code));
+    expect(response.status).toBe(200);
+    const after = await authSnapshot(id);
+    expect(after.user.recoveryCodes).toEqual([]);
+    expect(after.user.recoveryCodeGeneration).toBe(7n);
+    expect(after.user.lastLoginAt).not.toBeNull();
+    expect(after.challenges).toHaveLength(1);
+    expect(after.challenges[0].used).toBe(true);
+    expect(after.sessions).toHaveLength(1);
+    expect(after.sessions[0].revokedAt).toBeNull();
+    expect(after.attempt?.failCount).toBe(0);
+    expect(after.attempt?.lockedUntil).toBeNull();
+  });
+
+  it('I1-V09-04: failed counter write rolls back and a new request counts once', async () => {
+    const id = 'mfa_v09_failure';
+    await user(id);
+    await challenge('v09-failure', id);
+    await db.mfaLoginAttempt.create({ data: { userId: id, failCount: 2 } });
+    const before = await authSnapshot(id);
+    // Restrict fault injection to this synthetic user and the expected increment.
+    await db.$executeRawUnsafe(`
+      CREATE TRIGGER "v09_abort_increment" AFTER UPDATE ON "MfaLoginAttempt"
+      WHEN NEW."userId" = 'mfa_v09_failure' AND NEW."failCount" = 3
+      BEGIN SELECT RAISE(ABORT, 'TEST_MFA_INCREMENT_ROLLBACK'); END
+    `);
+    try {
+      const response = await POST(request('v09-failure', '000000'));
+      expect(response.status).toBe(500);
+      expect(response.headers.get('set-cookie')).toBeNull();
+      expect(await authSnapshot(id)).toEqual(before);
+    } finally {
+      await db.$executeRawUnsafe('DROP TRIGGER "v09_abort_increment"');
+    }
+
+    const response = await POST(request('v09-failure', '000000'));
+    expect(response.status).toBe(400);
+    expect(response.headers.get('set-cookie')).toBeNull();
+    const after = await authSnapshot(id);
+    expect(after.user).toEqual(before.user);
+    expect(after.challenges).toEqual(before.challenges);
+    expect(after.sessions).toEqual(before.sessions);
+    expect(after.attempt?.failCount).toBe(3);
+    expect(after.attempt?.lockedUntil).toBeNull();
   });
 });

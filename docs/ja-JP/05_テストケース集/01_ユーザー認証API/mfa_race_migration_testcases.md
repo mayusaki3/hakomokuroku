@@ -664,6 +664,22 @@ I1-V07 Windows実測：Vitest 2.1.9、1 suite/10件全PASS（01〜10）。並行
 
 全5項目と総合pass=true、正常終了を要求する。20回は並行writeのみ、他項目各1回。合成ProbeEvent/ProbeStateによるエンジン基礎検証のため、現行MFA transaction helper、実認証データrollback、retry可能なエラー分類の合格証拠ではない。現行自動retry無効を維持する。V08未実施。共通Backups配下に一時DBとログを分離して実行する。
 
+
+I1-V08実測：全5項目と総合pass=true、repeat=20、rolledSeq=committedSeq=1、failures=1、persistedFailures=2。合成テーブルの実エンジン基礎検証合格。ログ断片にcheckout SHA・終了コード明示なし。
+
+### 4.13 I1 現行MFA transaction実DB rollback（I1-V09）
+
+既存隔離API suite 10件を維持し、実Prisma/現行helper及び実login routeの次の4件を追加する。各fixtureを分離し、User、LoginChallenge、MfaLoginAttempt、AuthSessionの全行スナップショット（User単位）を比較する。
+
+| 副ID | 故障条件 | 合格条件 |
+|---|---|---|
+| I1-V09-01 | 実helperでUser世代・Challenge更新後にcallback例外 | 同じ例外伝播、callback1回、全状態不変 |
+| I1-V09-02 | 実helperで先行更新後にUser一意制約違反 | 実Prisma P2002、callback1回、全状態不変。retry許可とは扱わない |
+| I1-V09-03 | Recovery Code成功処理の最終カウンターresetにfixture限定AFTER UPDATE abort trigger | 500、Cookieなし、世代・Code・Challenge・Session・Attempt含む全状態不変。trigger除去後の新規要求で200・消費1回/Session1件/reset |
+| I1-V09-04 | 不正Codeによる既存カウンター更新にfixture限定AFTER UPDATE abort trigger | 500、Cookieなし、全状態不変。trigger除去後の新規要求で400・1回加算 |
+
+triggerは隔離DBのテスト専用、finallyで削除する。明示的に作成した後続要求の成功は自動retryの証明ではない。実DB制約違反と例外rollbackの検証であり、競合/timeoutのretry分類、未確定commit復旧、I2の制御競合は別工程。現行自動retry無効を維持。既存隔離launcherで合計14件全PASSを要求し、V09未実測。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

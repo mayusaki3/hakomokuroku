@@ -1545,3 +1545,11 @@ URLは格納しない。
 - 並行失敗応答400×4・429×1、最終failCount=5・lock成立。同一Recovery Codeの並行消費応答200/400。Device紐付け失敗のstderrは期待異常系。Prisma package.json設定廃止予定警告は今回FAILでない。非制御スケジュール1回の実測であり、I2の受付順序制御/実HTTP・retryの証明ではない。
 - 次工程V08：最新probe-mfa-sqlite-transactions.mjs（feba48153df26bea1e4404827a806199d0ecebbd）を変更せず20回指定で隔離実行。20組（40件）の別プロセス並行write、rollback・原子rollback・worker強制終了後復旧・順序確認（並行以外各1回）。合成ProbeEvent/ProbeStateでの実エンジン基礎検証で、実MFA helper rollbackやretryエラー分類は別途確認する。現行mfa-write-transaction.ts（1d1d992a70e5599e426d3c1bd0516537b587c530）は自動retryなし。未確定commitの再試行は禁止を維持する。
 - I1単体/実migration/隔離API gate成立。実rollback・retry分類・型検査/build未完了。I2未開始、サービスDB移行・GC/公開承認なし。HLDocS validator未実施。
+
+
+### 21.48 GC-R01-I1-V08 実エンジン基礎5/5 PASS・V09テスト準備（2026-12-26）
+
+- ユーザー提供JSON：pass=true、repeat=20、rollbackPass/atomicRollbackPass/concurrencyPass/crashPass/atomicOrderingPass全true、rolledSeq=1、committedSeq=1、failures=1、persistedFailures=2。合成テーブルの基礎検証5/5 PASS。ログ断片にcheckout SHA・終了コードの直接出力なし。実MFA helper/実認証行のrollback・retry分類は未認定。
+- V09：最新の実SQLite APIテスト、現行mfa-write-transaction.ts、login/totp route、Prisma schemaを参照。4.13に既存10件維持と追加4件の仕様を定義。実helper内の意図的例外及び実一意制約違反、実login routeの成功/失敗更新時に対象fixture限定triggerで故障を起こして、実User/Challenge/Attempt/Session完全比較・Cookieなし・明示的な新規要求での復帰を確認する。
+- 自動retryは未導入（既存方針維持）。実制約違反P2002をretry許可とは扱わない。競合/timeoutの実エラー観測、型検査/buildは別途。既存隔離launcherを利用し本番実装・履歴SQL・サービスDB変更なし。I1未受入、I2/GC/公開未承認。V09実測待ち。HLDocS validator未実施。
+- V09追加TypeScriptはNode 24.24.0型除去後構文確認PASS。隔離Python SQLiteで実際の2 triggerの対象行abort・他User非干渉2/2 PASS。作業環境にweb依存がないため実Vitest/Prisma未実施。型検査ではない。
