@@ -1553,3 +1553,11 @@ URLは格納しない。
 - V09：最新の実SQLite APIテスト、現行mfa-write-transaction.ts、login/totp route、Prisma schemaを参照。4.13に既存10件維持と追加4件の仕様を定義。実helper内の意図的例外及び実一意制約違反、実login routeの成功/失敗更新時に対象fixture限定triggerで故障を起こして、実User/Challenge/Attempt/Session完全比較・Cookieなし・明示的な新規要求での復帰を確認する。
 - 自動retryは未導入（既存方針維持）。実制約違反P2002をretry許可とは扱わない。競合/timeoutの実エラー観測、型検査/buildは別途。既存隔離launcherを利用し本番実装・履歴SQL・サービスDB変更なし。I1未受入、I2/GC/公開未承認。V09実測待ち。HLDocS validator未実施。
 - V09追加TypeScriptはNode 24.24.0型除去後構文確認PASS。隔離Python SQLiteで実際の2 triggerの対象行abort・他User非干渉2/2 PASS。作業環境にweb依存がないため実Vitest/Prisma未実施。型検査ではない。
+
+
+### 21.49 GC-R01-I1-V09 現行MFA実DB rollback14/14 PASS・V10測定準備（2026-12-26）
+
+- ユーザー提供Vitest 2.1.9ログ：隔離DBはGC-R01-I1-V09/temp配下。既存10件＋V09-01〜04の14件全PASS（759ms）。P2002実発生、callback1回、snapshot不変。成功/失敗routeの故障注入時500・Cookieなし・状態不変、除去後の新規要求正常処理を確認。並行失敗429×1/400×4・count5、Recovery Code並行消費200/400。期待されたstderrとPrisma非推奨警告はFAILでない。checkout SHA直接出力なし。
+- V10：最新の実SQLite API suite、helper、launcher、依存定義を参照し詳細仕様4.14に番号付き2件を先行定義。独立SQLite接続による書込予約保持時の現行helper拒否（callback0回）、現行helperの実先行更新後の期限超過（callback1回）を測定。固定fixtureの全状態比較とロック解除/期限超過後の明示的な新規helper処理復帰、機密を含まないエラー種別・コード・発生段階を確認。
+- コード番号単独でretry安全性を認定しない。実測後に分類判断。自動retry無効のまま、本番実装/履歴SQL/サービスDB変更なし。I1全体受入保留、I2/GC/公開未承認。V10実測・型検査/build未完了。HLDocS validator未実施。
+- V10追加TypeScriptはNode型除去後構文確認PASS。独立native SQLite 2接続のBEGIN IMMEDIATE保持・競合拒否・解除後書込の基礎probe PASS（実Prismaではない）。web依存不在のため実Vitest/Prisma未実行。型検査ではない。

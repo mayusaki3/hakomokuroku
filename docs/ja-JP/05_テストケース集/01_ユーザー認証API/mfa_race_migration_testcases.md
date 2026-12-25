@@ -680,6 +680,20 @@ I1-V08実測：全5項目と総合pass=true、repeat=20、rolledSeq=committedSeq
 
 triggerは隔離DBのテスト専用、finallyで削除する。明示的に作成した後続要求の成功は自動retryの証明ではない。実DB制約違反と例外rollbackの検証であり、競合/timeoutのretry分類、未確定commit復旧、I2の制御競合は別工程。現行自動retry無効を維持。既存隔離launcherで合計14件全PASSを要求し、V09未実測。
 
+
+I1-V09 Windows実測：Vitest 2.1.9、既存10件＋追加4件の14/14 PASS。P2002、callback1回、状態不変。成功/失敗routeの故障注入・全状態rollback・明示的な新規要求による復帰もPASS。checkout SHA直接出力なし。未確定commit復旧・制御競合・retry分類は別途。
+
+### 4.14 I1 実エンジン競合・期限超過時エラー観測（I1-V10）
+
+既存14件を維持し、現行helperの実Prisma呼出し2件を追加する。
+
+| 副ID | 故障条件 | 合格条件 |
+|---|---|---|
+| I1-V10-01 | 独立SQLite接続のBEGIN IMMEDIATEで隔離DBの書込予約を保持 | 現行helperがPrisma request errorで拒否、operation callback0回。finallyで予約解除、全状態不変、新規helper呼出し正常書込 |
+| I1-V10-02 | 現行helperで実User/Challenge更新後、現在の既定transaction期限（5秒）より長い6.5秒の待機後にquery | 実Prisma request error、先行2更新到達、callback1回、全状態不変、新規helper呼出し正常書込 |
+
+エラー種別、Prismaコード、取得可能な安全なengineコード、発生段階、callback回数のみ出力する。実測前に競合コードを固定しない。Prisma request error以外、故障未発生、callback回数異常、部分更新、新規書込失敗は不合格。V10は測定であり、自動retry許可リストや未確定commit復元の認定ではない。現行自動retry無効、本番コード不変。既存隔離launcherで16件全PASSを要求、実測待ち。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

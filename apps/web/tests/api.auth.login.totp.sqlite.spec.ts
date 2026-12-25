@@ -1,6 +1,8 @@
 import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { setTimeout as delay } from 'node:timers/promises';
 
 // Must be invoked only by the isolated-db launcher. Never run against dev.db.
 const dbUrl = process.env.DATABASE_URL ?? '';
@@ -62,6 +64,22 @@ async function authSnapshot(id: string) {
     db.authSession.findMany({ where: { userId: id }, orderBy: { id: 'asc' } }),
   ]);
   return { user, challenges, attempt, sessions };
+}
+
+/**
+ * Require an actual Prisma request error; log only bounded, non-sensitive
+ * identifiers. An observed code is not a retry classification.
+ */
+function reportEngineError(id: string, error: unknown, phase: string, calls: number) {
+  if (!(error instanceof Error)) throw new Error('Expected Prisma request rejection');
+  expect(['PrismaClientKnownRequestError', 'PrismaClientUnknownRequestError']).toContain(error.name);
+  const details = error as Error & { code?: unknown; meta?: { code?: unknown } };
+  const code = typeof details.code === 'string' && /^P\d{4}$/.test(details.code)
+    ? details.code : null;
+  const engine = details.meta?.code;
+  const engineCode = typeof engine === 'string' && /^[A-Z0-9_]{1,32}$/.test(engine)
+    ? engine : typeof engine === 'number' && Number.isSafeInteger(engine) ? engine : null;
+  console.log(JSON.stringify({ id, name: error.name, code, engineCode, phase, calls }));
 }
 
 describe('MFA API with isolated SQLite (no Prisma mock)', () => {
@@ -346,4 +364,95 @@ describe('MFA API with isolated SQLite (no Prisma mock)', () => {
     expect(after.attempt?.failCount).toBe(3);
     expect(after.attempt?.lockedUntil).toBeNull();
   });
+
+
+  it('I1-V10-01: writer reservation contention rejects before operation and leaves state intact', async () => {
+    const id = 'mfa_v10_contention';
+    await user(id);
+    await challenge('v10-contention', id);
+    const before = await authSnapshot(id);
+    // Node 24 native SQLite provides a separate connection to the same disposable
+    // file. Use the launcher's literal absolute path (Windows drive or POSIX).
+    // Local types preserve compatibility with the project's Node 20 type package.
+    const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as {
+      DatabaseSync: new (path: string) => { exec(sql: string): void; close(): void };
+    };
+    if (!dbUrl.startsWith('file:') || !dbUrl.endsWith('/isolated.db')) {
+      throw new Error('Refusing unexpected isolated DB URL');
+    }
+    const holder = new DatabaseSync(dbUrl.slice('file:'.length));
+    let held = false;
+    let calls = 0;
+    let observed: unknown;
+    try {
+      holder.exec('BEGIN IMMEDIATE');
+      held = true;
+      // Keep the external reservation until the Prisma call has settled.
+      try {
+        await mfaWriteTransaction(async tx => {
+          calls++;
+          await tx.user.update({ where: { id }, data: { recoveryCodeGeneration: 1n } });
+        });
+      } catch (error) {
+        observed = error;
+      }
+    } finally {
+      try {
+        if (held) holder.exec('ROLLBACK');
+      } finally {
+        holder.close();
+      }
+    }
+    reportEngineError('I1-V10-01', observed, 'before-operation', calls);
+    expect(calls).toBe(0);
+    expect(await authSnapshot(id)).toEqual(before);
+
+    // New invocation after the reservation is released; no automatic retry.
+    await mfaWriteTransaction(async tx => {
+      await tx.user.update({ where: { id }, data: { recoveryCodeGeneration: 1n } });
+    });
+    expect((await authSnapshot(id)).user.recoveryCodeGeneration).toBe(1n);
+  }, 30000);
+
+  it('I1-V10-02: transaction expiry rolls back completed writes without retry', async () => {
+    const id = 'mfa_v10_timeout';
+    await user(id);
+    await challenge('v10-timeout', id);
+    const before = await authSnapshot(id);
+    let calls = 0;
+    const progress = { phase: 'not-entered' };
+    let observed: unknown;
+    try {
+      await mfaWriteTransaction(async tx => {
+        calls++;
+        progress.phase = 'initial-writes';
+        await tx.user.update({ where: { id }, data: { recoveryCodeGeneration: 1n } });
+        await tx.loginChallenge.update({ where: { id: 'v10-timeout' }, data: { used: true } });
+        progress.phase = 'waiting';
+        // The actual helper uses the Prisma client's default 5-second timeout.
+        // Force a query past that deadline after both prior writes succeeded.
+        await delay(6500);
+        progress.phase = 'post-deadline-query';
+        await tx.user.findUniqueOrThrow({ where: { id } });
+        progress.phase = 'query-completed';
+      });
+    } catch (error) {
+      observed = error;
+    }
+    reportEngineError('I1-V10-02', observed, progress.phase, calls);
+    expect(progress.phase).toBe('post-deadline-query');
+    expect(calls).toBe(1);
+    expect(await authSnapshot(id)).toEqual(before);
+
+    // Demonstrate recovery by a separate explicit invocation.
+    await mfaWriteTransaction(async tx => {
+      await tx.user.update({ where: { id }, data: { recoveryCodeGeneration: 1n } });
+      await tx.loginChallenge.update({ where: { id: 'v10-timeout' }, data: { used: true } });
+    });
+    const after = await authSnapshot(id);
+    expect(after.user.recoveryCodeGeneration).toBe(1n);
+    expect(after.challenges[0].used).toBe(true);
+    expect(after.attempt).toEqual(before.attempt);
+    expect(after.sessions).toEqual(before.sessions);
+  }, 30000);
 });
