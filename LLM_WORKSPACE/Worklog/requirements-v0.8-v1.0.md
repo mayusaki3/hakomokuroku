@@ -1599,3 +1599,11 @@ URLは格納しない。
 - 隔離SQLite（GC-R01-I1-V12/temp配下、1反復）：17/17 PASS、終了コード0。I01は実P1008×2・operation0・状態不変・予約解除後新規書込み成功、I02は実P1008後attempts=2、operation=1・更新1回、I03はP2002/P2028等の再試行なし・rollbackを確認。並行失敗429×1/400×4・count5、並行Recovery Code消費200/400。V12 GREEN合格（単体/隔離SQLiteのみ）。添付2件はSHA-256一致の同一ログであり、独立した2回の実測ではない。
 - Prisma非推奨/更新通知、baseline-browser-mappingの警告および故障注入の期待stderrは今回の不合格理由ではない。依存更新は検証範囲外。I2の実HTTP制御競合・実DB移行・GC/公開は未承認。
 - V13-01：現行Web tsconfig全体のTypeScript型検査（tsc --noEmit --incremental false）を実行し、終了コード0を要求する。テストファイルも対象に含める。V13-02：V13-01合格後、専用バックアップ配下の新規隔離SQLiteにDATABASE_URLを上書きしてschema同期し、既存build script（next build）の終了コード0を要求する。サービスDBの移行・変更、依存更新は行わない。型検査/build実測、I1全体受入・HLDocS validatorは未完了。
+
+
+### 21.55 GC-R01-I1-V13 PASS・I1工程受入レビュー（2026-12-27）
+
+- V13 Windows実測（2026-12-26ログ、2026-12-27確認、checkout 24ac41a371951361ec6954020e0014d250e6fe61）：V13-01 tsc --noEmit --incremental false 終了コード0。V13-02 専用Backups/GC-R01-I1-V13配下の新規隔離SQLiteへのschema同期成功、Next.js 14.2.5 production build終了コード0、compile成功、58/58 static pages生成・最終最適化・route一覧出力。V13合格。
+- 非阻害残課題：Prisma設定非推奨、ESLint warning 7件（Hook依存1、img 6）、cookie依存routeのDYNAMIC_SERVER_USAGEログ3箇所（theme、settings/user、auth/me）。対象routeは最終一覧で動的（ƒ）として出力、ビルド成功を確認したが、実HTTPの正常性を証明するものではない。今回のMFA受入条件を変更せず、警告を抑制・無視設定化しない。
+- I1工程の受入レビュー：V06隔離migration 5/5（001〜004、006の公開前DB-only）、V12対象単体129/129・指定7ファイルの全4指標100%・隔離SQLite17/17、V08合成SQLite rollback/atomicity/concurrency/crash基礎probe、V13型検査/build合格を照合。developとV06 f591cfbとの差分にschema・migration SQL・migration runner変更なし、V12 ee418ceとの差分は文書4件のみ。I1の定義済み工程ゲートを合格と判定する。全親ID、実HTTP・実release・GC・実サービスDBの合格を意味しない。V06/V08等の過去ログは既記録の範囲（直接SHA出力の有無・合成試験の区別）で扱う。
+- 次工程I2：既存145シナリオのrunner・旧event依存・隔離gate・時刻/故障注入・再発行fixtureの接続差分を先に棚卸しし、7.7と整合する設計/番号付き試験に基づき段階接続する。通常起動無効、非loopback拒否、不正制御ID・秘密値非露出、observerあり/なし、fresh/upgrade実HTTPの条件を維持。I2コード変更・実行は未着手。I3実GC、I4実故障復旧/切替、MIG-005/006全体/007/008、サービスDB移行・公開・GC有効化・HLDocS validatorは未完了/未承認。
