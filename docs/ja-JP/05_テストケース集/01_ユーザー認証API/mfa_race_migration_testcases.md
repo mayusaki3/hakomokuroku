@@ -732,6 +732,13 @@ U01〜U08は副ケースを必要に応じ細分化し、対象のStatements/Bra
 - V11 Windows実測（2026-12-26、checkout dd15a3987567c290efb10afa203b6513a69f31cf、Vitest 2.1.9）：単体2 suite、9 FAIL/31 PASS（40件）、隔離SQLite 2 FAIL/15 PASS（17件）、両終了コード1。U02/U03は初回P1008伝播、U04/U07は最終例外ではなく初回例外、U08a〜eは期待200/400/404/404/429に対し500。I01は実P1008・operation0回・transaction1回（期待2回）、I02は初回実P1008伝播。I03cは実P2028・operation1回でPASS、I03bもP2002・callback1回・snapshot不変。予測REDのIDと原因が一致したため、実装前RED成立。
 - V12 GREEN対象：共通helperのみ実装。初回transaction Promise失敗終了後、operation開始済みフラグがfalseかつ実Prisma known request error P1008のときだけ追加1回。開始直前にフラグを立て、追加実行の例外は透過する。受付・各route・テスト・migration SQLは変更しない。単体129件全PASS、対象7ファイルの4指標100%、隔離SQLite17件全PASSを実測するまで未合格。
 
+#### V12 GREEN実測・V13静的検査/build
+
+- V12 Windows実測（2026-12-26、checkout ee418ce8b6a2a1789a567783ca5edce9bff2d1ba、Vitest 2.1.9、Prisma 6.18.0）：単体9/9 suite、129/129 PASS、終了コード0。対象7ファイル（login、login/totp、totp/disable、totp/recovery/reissue、totp/verifyのroute.ts、mfa-login-policy.ts、mfa-write-transaction.ts）のStatements/Branches/Functions/Linesすべて100%。全計測ファイル合計は80.20/83.27/75.38/81.89%であり、全体100%ではない。
+- 隔離SQLite（GC-R01-I1-V12/temp配下、1反復）：17/17 PASS、終了コード0。I01は実P1008×2・operation0・状態不変・予約解除後新規書込み成功、I02は実P1008後attempts=2、operation=1・更新1回、I03はP2002/P2028等の再試行なし・rollbackを確認。並行失敗429×1/400×4・count5、並行Recovery Code消費200/400。V12 GREEN合格（単体/隔離SQLiteのみ）。添付2件はSHA-256一致の同一ログであり、独立した2回の実測ではない。
+- Prisma非推奨/更新通知、baseline-browser-mappingの警告および故障注入の期待stderrは今回の不合格理由ではない。依存更新は検証範囲外。I2の実HTTP制御競合・実DB移行・GC/公開は未承認。
+- V13-01：現行Web tsconfig全体のTypeScript型検査（tsc --noEmit --incremental false）を実行し、終了コード0を要求する。テストファイルも対象に含める。V13-02：V13-01合格後、専用バックアップ配下の新規隔離SQLiteにDATABASE_URLを上書きしてschema同期し、既存build script（next build）の終了コード0を要求する。サービスDBの移行・変更、依存更新は行わない。型検査/build実測、I1全体受入・HLDocS validatorは未完了。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
