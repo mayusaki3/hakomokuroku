@@ -1607,3 +1607,12 @@ URLは格納しない。
 - 非阻害残課題：Prisma設定非推奨、ESLint warning 7件（Hook依存1、img 6）、cookie依存routeのDYNAMIC_SERVER_USAGEログ3箇所（theme、settings/user、auth/me）。対象routeは最終一覧で動的（ƒ）として出力、ビルド成功を確認したが、実HTTPの正常性を証明するものではない。今回のMFA受入条件を変更せず、警告を抑制・無視設定化しない。
 - I1工程の受入レビュー：V06隔離migration 5/5（001〜004、006の公開前DB-only）、V12対象単体129/129・指定7ファイルの全4指標100%・隔離SQLite17/17、V08合成SQLite rollback/atomicity/concurrency/crash基礎probe、V13型検査/build合格を照合。developとV06 f591cfbとの差分にschema・migration SQL・migration runner変更なし、V12 ee418ceとの差分は文書4件のみ。I1の定義済み工程ゲートを合格と判定する。全親ID、実HTTP・実release・GC・実サービスDBの合格を意味しない。V06/V08等の過去ログは既記録の範囲（直接SHA出力の有無・合成試験の区別）で扱う。
 - 次工程I2：既存145シナリオのrunner・旧event依存・隔離gate・時刻/故障注入・再発行fixtureの接続差分を先に棚卸しし、7.7と整合する設計/番号付き試験に基づき段階接続する。通常起動無効、非loopback拒否、不正制御ID・秘密値非露出、observerあり/なし、fresh/upgrade実HTTPの条件を維持。I2コード変更・実行は未着手。I3実GC、I4実故障復旧/切替、MIG-005/006全体/007/008、サービスDB移行・公開・GC有効化・HLDocS validatorは未完了/未承認。
+
+
+### 21.56 GC-R01-I2-01 現行実装とHTTP先行試験の棚卸し（2026-12-27）
+
+- I2-01棚卸し：develop 951fb5eの正本API7.7、詳細テスト仕様3.4〜3.12/4.15、login/totp route、共通writer、reissue、schema、旧barrier、現行/旧runner、制御/再発行/retry oracleを取得・照合。snapshot runner (blob dcfe96097eceaab74a5944fd600da94128beca30) のシナリオ定義だけをNodeで評価し145件/名前145件（重複0）を確認。内訳：安全6、入力5、端末1、guard54、lock境界18、TOTP3、通常競合11、lock順序4、世代4、lifecycle1、limit11、retry/期限21、受付前1、実競合2、crash2、確定後再起動1。HTTP実測ではない。
+- 再利用：snapshot runnerの所有DB・2process・snapshot/witness oracle、隔離fixture、HTTP body/Cookie判定、fresh/upgrade migration setup、既存番号。旧run-mfa-http-sqlite.mjsとrun-mfa-http-two-servers-sqlite.mjsは廃止済みPrisma mfaAuthEvent/mfaRecoveryRedemption参照が残るため現schemaではそのまま成立しない。旧証跡・番号を保持し後続で対応表を作成、削除/skipによる合格なし。独立合成event-order probeは現認証の証拠とは区別する。
+- 接続差分：login/totpの受付前・受付snapshot transaction終了後の待機、最終guard専用clock、共通writer初回P1008終了後・operation未開始の観測/待機、処理開始後fatal rollback/commit前crash、reissueの正規Session/TOTP成功後生成fixture。runRetryScenarioの従来before-commit retryを7.7に合わせ変更する（fatalはrollback、追加試行なし）。実競合のbusy観測も実P1008条件と回数を照合。固定clockは最終guardのみ。通常auth判断・schema/公開APIは変えない。
+- 安全差分：旧mfa-race-test-barrier.tsは明示mode・実peer検証なし、challengeIdで待機する旧方式で、現routeから未呼出。snapshot runnerはnext startをloopback bindするがRequestのHost/forwarded値のみではpeerを証明できず、server stdio ignoreもログ非露出の検証にならない。候補A（推奨、未承認）：隔離試験専用起動境界でソケット実peerを検査し、test-mode・秘密・所有DB/制御dir・独立ID・有限待機を全て満たすときのみ制御接続を有効化。通常buildには実制御実装を組み込まない方式を優先し、通常起動での無効・observerなし実HTTPも別途検証。候補B：同一buildで実peerを信頼できる起動境界から得て実行時gateのみで隔離（通常artifactに制御コードが残る、誤設定リスク）。Host/forwardedによる代替はいずれも不可。A/B承認後に具体的な起動/ビルド方式、テスト番号、REDを定義する。
+- I2-01は調査・方針提案のみ。実装・先行試験変更・HTTP実行なし。I1受入を維持。I2以降・実DB移行/GC/公開未合格・未承認、HLDocS validator未実施。
