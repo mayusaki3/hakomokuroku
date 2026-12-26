@@ -1,5 +1,5 @@
 import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -29,7 +29,53 @@ vi.mock('@/server/device-login', () => ({
 }));
 
 const db = new PrismaClient({ datasources: { db: { url: dbUrl } } });
-vi.mock('@/server/prisma', () => ({ prisma: db }));
+
+/** Observe only actual interactive Prisma calls in this isolated test file.
+ * No fabricated engine errors, runtime hook, or timed lock-release guess.
+ */
+type Observation = { attempts: number; errors: unknown[]; onReject?: (error: unknown, attempt: number) => void | Promise<void> };
+let activeObservation: Observation | undefined;
+const observedPrisma = new Proxy(db, {
+  get(target, key) {
+    if (key === '$transaction') {
+      return async <T>(callback: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> => {
+        const observation = activeObservation;
+        const attempt = observation ? ++observation.attempts : 0;
+        try {
+          return await target.$transaction(callback);
+        } catch (error) {
+          if (observation) {
+            observation.errors.push(error);
+            await observation.onReject?.(error, attempt);
+          }
+          throw error;
+        }
+      };
+    }
+    return Reflect.get(target, key, target);
+  },
+});
+vi.mock('@/server/prisma', () => ({ prisma: observedPrisma }));
+
+/** Limit observation to one awaited action, including all retries. */
+async function observeTransactions<T>(observation: Observation, action: () => Promise<T>): Promise<T> {
+  if (activeObservation) throw new Error('Nested transaction observation');
+  activeObservation = observation;
+  try { return await action(); }
+  finally { activeObservation = undefined; }
+}
+
+/** New independent SQLite writer on the exact runner-owned file. */
+function openHolder() {
+  const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as {
+    DatabaseSync: new (path: string) => { exec(sql: string): void; close(): void };
+  };
+  if (!dbUrl.startsWith('file:') || !dbUrl.endsWith('/isolated.db')) {
+    throw new Error('Refusing unexpected isolated DB URL');
+  }
+  return new DatabaseSync(dbUrl.slice('file:'.length));
+}
+
 const { POST } = await import('../src/app/api/auth/login/totp/route');
 const { mfaWriteTransaction } = await import('../src/server/mfa-write-transaction');
 const { isMfaLoginLocked, recordMfaLoginFailure } = await import('../src/server/mfa-login-attempt');
@@ -257,37 +303,47 @@ describe('MFA API with isolated SQLite (no Prisma mock)', () => {
   });
 
 
-  it('I1-V09-01: real MFA helper rolls back on callback exception without retry', async () => {
+  it('MFA-RACE-025-I03a / I1-V09-01: real MFA helper rolls back on callback exception without retry', async () => {
     const id = 'mfa_v09_callback';
     await user(id);
     await challenge('v09-callback', id);
     const before = await authSnapshot(id);
     const fault = new Error('TEST_MFA_CALLBACK_ROLLBACK');
     let calls = 0;
+    const observation: Observation = { attempts: 0, errors: [] };
     // Exercise the real writer reservation followed by two actual writes.
-    await expect(mfaWriteTransaction(async tx => {
-      calls++;
-      await tx.user.update({ where: { id }, data: { recoveryCodeGeneration: 1n } });
-      await tx.loginChallenge.update({ where: { id: 'v09-callback' }, data: { used: true } });
-      throw fault;
-    })).rejects.toBe(fault);
+    await observeTransactions(observation, async () => {
+      await expect(mfaWriteTransaction(async tx => {
+        calls++;
+        await tx.user.update({ where: { id }, data: { recoveryCodeGeneration: 1n } });
+        await tx.loginChallenge.update({ where: { id: 'v09-callback' }, data: { used: true } });
+        throw fault;
+      })).rejects.toBe(fault);
+    });
+    expect(observation.attempts).toBe(1);
+    expect(observation.errors).toHaveLength(1);
     expect(calls).toBe(1);
     expect(await authSnapshot(id)).toEqual(before);
   });
 
-  it('I1-V09-02: real unique constraint error rolls back prior writes without retry', async () => {
+  it('MFA-RACE-025-I03b / I1-V09-02: real unique constraint error rolls back prior writes without retry', async () => {
     const id = 'mfa_v09_unique';
     await user(id);
     await challenge('v09-unique', id);
     const before = await authSnapshot(id);
     let calls = 0;
+    const observation: Observation = { attempts: 0, errors: [] };
     // Force an actual unique-key violation, not a fabricated Prisma error.
-    await expect(mfaWriteTransaction(async tx => {
-      calls++;
-      await tx.user.update({ where: { id }, data: { recoveryCodeGeneration: 1n } });
-      await tx.loginChallenge.update({ where: { id: 'v09-unique' }, data: { used: true } });
-      await tx.user.create({ data: { id, userId: id, passwordHash: 'duplicate-fixture' } });
-    })).rejects.toMatchObject({ name: 'PrismaClientKnownRequestError', code: 'P2002' });
+    await observeTransactions(observation, async () => {
+      await expect(mfaWriteTransaction(async tx => {
+        calls++;
+        await tx.user.update({ where: { id }, data: { recoveryCodeGeneration: 1n } });
+        await tx.loginChallenge.update({ where: { id: 'v09-unique' }, data: { used: true } });
+        await tx.user.create({ data: { id, userId: id, passwordHash: 'duplicate-fixture' } });
+      })).rejects.toMatchObject({ name: 'PrismaClientKnownRequestError', code: 'P2002' });
+    });
+    expect(observation.attempts).toBe(1);
+    expect(observation.errors).toHaveLength(1);
     expect(calls).toBe(1);
     expect(await authSnapshot(id)).toEqual(before);
     console.log('I1-V09-02: P2002; callback invoked once; snapshot unchanged');
@@ -366,33 +422,25 @@ describe('MFA API with isolated SQLite (no Prisma mock)', () => {
   });
 
 
-  it('I1-V10-01: writer reservation contention rejects before operation and leaves state intact', async () => {
+  it('MFA-RACE-025-I01 / I1-V10-01: writer reservation contention rejects before operation and leaves state intact', async () => {
     const id = 'mfa_v10_contention';
     await user(id);
     await challenge('v10-contention', id);
     const before = await authSnapshot(id);
-    // Node 24 native SQLite provides a separate connection to the same disposable
-    // file. Use the launcher's literal absolute path (Windows drive or POSIX).
-    // Local types preserve compatibility with the project's Node 20 type package.
-    const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as {
-      DatabaseSync: new (path: string) => { exec(sql: string): void; close(): void };
-    };
-    if (!dbUrl.startsWith('file:') || !dbUrl.endsWith('/isolated.db')) {
-      throw new Error('Refusing unexpected isolated DB URL');
-    }
-    const holder = new DatabaseSync(dbUrl.slice('file:'.length));
+    const holder = openHolder();
     let held = false;
     let calls = 0;
     let observed: unknown;
+    const observation: Observation = { attempts: 0, errors: [] };
     try {
       holder.exec('BEGIN IMMEDIATE');
       held = true;
       // Keep the external reservation until the Prisma call has settled.
       try {
-        await mfaWriteTransaction(async tx => {
+        await observeTransactions(observation, () => mfaWriteTransaction(async tx => {
           calls++;
           await tx.user.update({ where: { id }, data: { recoveryCodeGeneration: 1n } });
-        });
+        }));
       } catch (error) {
         observed = error;
       }
@@ -407,6 +455,12 @@ describe('MFA API with isolated SQLite (no Prisma mock)', () => {
     expect(calls).toBe(0);
     expect(await authSnapshot(id)).toEqual(before);
 
+    expect(observation.attempts).toBe(2);
+    expect(observation.errors).toHaveLength(2);
+    for (const error of observation.errors) {
+      expect(error).toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
+      expect(error).toMatchObject({ code: 'P1008' });
+    }
     // New invocation after the reservation is released; no automatic retry.
     await mfaWriteTransaction(async tx => {
       await tx.user.update({ where: { id }, data: { recoveryCodeGeneration: 1n } });
@@ -414,7 +468,7 @@ describe('MFA API with isolated SQLite (no Prisma mock)', () => {
     expect((await authSnapshot(id)).user.recoveryCodeGeneration).toBe(1n);
   }, 30000);
 
-  it('I1-V10-02: transaction expiry rolls back completed writes without retry', async () => {
+  it('MFA-RACE-025-I03c / I1-V10-02: transaction expiry rolls back completed writes without retry', async () => {
     const id = 'mfa_v10_timeout';
     await user(id);
     await challenge('v10-timeout', id);
@@ -422,8 +476,9 @@ describe('MFA API with isolated SQLite (no Prisma mock)', () => {
     let calls = 0;
     const progress = { phase: 'not-entered' };
     let observed: unknown;
+    const observation: Observation = { attempts: 0, errors: [] };
     try {
-      await mfaWriteTransaction(async tx => {
+      await observeTransactions(observation, () => mfaWriteTransaction(async tx => {
         calls++;
         progress.phase = 'initial-writes';
         await tx.user.update({ where: { id }, data: { recoveryCodeGeneration: 1n } });
@@ -435,7 +490,7 @@ describe('MFA API with isolated SQLite (no Prisma mock)', () => {
         progress.phase = 'post-deadline-query';
         await tx.user.findUniqueOrThrow({ where: { id } });
         progress.phase = 'query-completed';
-      });
+      }));
     } catch (error) {
       observed = error;
     }
@@ -444,6 +499,8 @@ describe('MFA API with isolated SQLite (no Prisma mock)', () => {
     expect(calls).toBe(1);
     expect(await authSnapshot(id)).toEqual(before);
 
+    expect(observation.attempts).toBe(1);
+    expect(observation.errors).toHaveLength(1);
     // Demonstrate recovery by a separate explicit invocation.
     await mfaWriteTransaction(async tx => {
       await tx.user.update({ where: { id }, data: { recoveryCodeGeneration: 1n } });
@@ -454,5 +511,52 @@ describe('MFA API with isolated SQLite (no Prisma mock)', () => {
     expect(after.challenges[0].used).toBe(true);
     expect(after.attempt).toEqual(before.attempt);
     expect(after.sessions).toEqual(before.sessions);
+  }, 30000);
+
+  it('MFA-RACE-025-I02: real P1008 rejection ends before holder release and retry commits once', async () => {
+    const id = 'mfa_v11_retry';
+    await user(id);
+    await challenge('v11-retry', id);
+    const before = await authSnapshot(id);
+    const holder = openHolder();
+    let held = false;
+    let calls = 0;
+    let failedBeforeRelease = false;
+    const observation: Observation = {
+      attempts: 0, errors: [],
+      async onReject(error, attempt) {
+        if (attempt !== 1) return;
+        // Called only after the actual transaction Promise has rejected.
+        expect(error).toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
+        expect(error).toMatchObject({ code: 'P1008' });
+        expect(calls).toBe(0);
+        holder.exec('ROLLBACK');
+        held = false;
+        expect(await authSnapshot(id)).toEqual(before);
+        failedBeforeRelease = true;
+      },
+    };
+    try {
+      holder.exec('BEGIN IMMEDIATE');
+      held = true;
+      await observeTransactions(observation, () => mfaWriteTransaction(async tx => {
+        calls++;
+        expect(failedBeforeRelease).toBe(true);
+        await tx.user.update({ where: { id }, data: { recoveryCodeGeneration: { increment: 1n } } });
+        await tx.loginChallenge.update({ where: { id: 'v11-retry' }, data: { used: true } });
+      }));
+    } finally {
+      try { if (held) holder.exec('ROLLBACK'); }
+      finally { holder.close(); }
+    }
+    expect(observation.attempts).toBe(2);
+    expect(observation.errors).toHaveLength(1);
+    expect(calls).toBe(1);
+    const after = await authSnapshot(id);
+    expect(after.user.recoveryCodeGeneration).toBe(1n);
+    expect(after.challenges[0].used).toBe(true);
+    expect(after.sessions).toEqual([]);
+    expect(after.attempt).toBeNull();
+    console.log('MFA-RACE-025-I02: real P1008, attempts=2, operation=1');
   }, 30000);
 });

@@ -718,6 +718,15 @@ I1-V10 Windows実測：Vitest 2.1.9、16/16 PASS。V10-01 P1008、before-operati
 
 U01〜U08は副ケースを必要に応じ細分化し、対象のStatements/Branches/Functions/Lines各100%を再測定する。既存テスト番号とV10の過去実測結果を維持する。I01/I02の初回失敗終了は実Prisma呼出しの試験側観測で制御し、固定sleepの偶然一致による試験にしない。本番テスト制御フックを追加しない。旧025/016/026の実HTTP制御gateはI2で新契約へ接続し、未実施を合格扱いしない。
 
+
+#### V11先行テストコード・RED判定
+
+- `mfa-write-transaction.spec.ts`（新規13件）：U01〜07。U05a/bは処理途中・commit応答、U06a〜fは非対象エラー種別を分離する。
+- `api.auth.login.totp.spec.ts`（従来21件＋6件）：U08a〜fは成功、受付時無効→有効、期限切れ、発行世代変更、ロック成立、受付自体P1008を個別に確認する。
+- `api.auth.login.totp.sqlite.spec.ts`（従来16件＋1件）：I01拡張、I02追加、I03a〜c回数assert追補。試験側proxyは実Prisma interactive transactionの拒否後にのみ独立writer解除を実行し、2回目開始前にsnapshot不変を確認する。観測はawait範囲に限定し、finallyで解除する。
+- 現行helper未変更の予測RED：単体2 suite 40件中、U02/U03/U04/U07・U08a〜eが9 FAIL、他31 PASS。隔離SQLite 17件中I01/I02が2 FAIL、他15 PASS。失敗ID・原因の一致が必要、依存不足・テスト構文・fixture異常をREDとはしない。実測は未実施（3対象TSの型除去後構文PASSのみ）。
+- 実RED成立後にhelper実装。GREENでは追加単体19件と既存110件（計129件、既存8 suite＋新規1 suite）全PASS・対象7ファイルの全4指標100%、隔離SQLite17件全PASSを要求する。I2の実HTTP競合とは区別する。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import crypto from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { authenticator } from "otplib";
 import { POST } from "../src/app/api/auth/login/totp/route";
 
@@ -495,4 +496,82 @@ describe("POST /api/auth/login/totp", () => {
   });
 
 
+
+  // Inject the real error type at the first write reservation, after admission.
+  // Mutations model a separately committed state change during contention.
+  function rejectFirstReservation(change: () => void = () => {}) {
+    prismaMock.prisma.$executeRaw.mockImplementationOnce(async () => {
+      change();
+      throw new Prisma.PrismaClientKnownRequestError("synthetic reservation fault", {
+        code: "P1008", clientVersion: "test",
+      });
+    });
+  }
+
+  it.each([
+    ["a-success", 200], ["b-invalid-at-admission", 400],
+    ["c-expiry", 404], ["d-generation", 404], ["e-lock", 429],
+  ] as const)("MFA-RACE-025-U08-%s: retain admission and apply fresh final guards", async (scenario, status) => {
+    const recoveryCode = "RETRY-FIXTURE";
+    const hash = crypto.createHash("sha256").update(recoveryCode).digest("hex");
+    const user = prismaMock.__state.users.get("db_u1")!;
+    const useRecovery = scenario === "b-invalid-at-admission" || scenario === "d-generation";
+    if (scenario === "d-generation") user.recoveryCodes = [hash];
+
+    rejectFirstReservation(() => {
+      if (scenario === "b-invalid-at-admission") user.recoveryCodes = [hash];
+      if (scenario === "c-expiry") {
+        prismaMock.__state.challenges.get("C1")!.expiresAt = new Date(Date.now() - 1000);
+      }
+      if (scenario === "d-generation") user.recoveryCodeGeneration = 1n;
+      if (scenario === "e-lock") {
+        prismaMock.__state.attempts.set("db_u1", {
+          userId: "db_u1", failCount: 5, lockedUntil: new Date(Date.now() + 60000),
+        });
+      }
+    });
+    const res = await POST(makeJsonRequest({
+      challengeId: "C1", code: useRecovery ? "000000" : "123456",
+      ...(useRecovery ? { recoveryCode } : {}),
+    }));
+    const { attachLoginDevice } = await import("@/server/device-login");
+    const { revokeSession } = await import("@/server/auth");
+    expect(res.status).toBe(status);
+    // One admission transaction plus two write transactions, no re-admission.
+    expect(prismaMock.prisma.$transaction).toHaveBeenCalledTimes(3);
+    expect(prismaMock.prisma.$executeRaw).toHaveBeenCalledTimes(2);
+    expect(otplibMock.check).toHaveBeenCalledOnce();
+    expect(prismaMock.prisma.loginChallenge.findUnique).toHaveBeenCalledTimes(2);
+    if (status === 200) {
+      expect(res.headers.get("set-cookie")).toContain("hk_session=");
+      expect(prismaMock.prisma.loginChallenge.updateMany).toHaveBeenCalledOnce();
+      expect(prismaMock.prisma.authSession.create).toHaveBeenCalledOnce();
+      expect(attachLoginDevice).toHaveBeenCalledOnce();
+      expect(revokeSession).toHaveBeenCalledOnce();
+    } else {
+      expect(res.headers.get("set-cookie")).toBeNull();
+      expect(prismaMock.prisma.user.update).not.toHaveBeenCalled();
+      expect(prismaMock.prisma.loginChallenge.updateMany).not.toHaveBeenCalled();
+      expect(prismaMock.prisma.authSession.create).not.toHaveBeenCalled();
+      expect(attachLoginDevice).not.toHaveBeenCalled();
+      expect(revokeSession).not.toHaveBeenCalled();
+    }
+    expect(prismaMock.prisma.mfaLoginAttempt.upsert).toHaveBeenCalledTimes(status === 400 ? 1 : 0);
+    if (status === 400) expect(prismaMock.__state.attempts.get("db_u1")?.failCount).toBe(1);
+  });
+
+  it("MFA-RACE-025-U08-f: admission P1008 never retries the whole request", async () => {
+    prismaMock.prisma.$transaction.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError("synthetic admission fault", {
+        code: "P1008", clientVersion: "test",
+      }),
+    );
+    const res = await POST(makeJsonRequest({ challengeId: "C1", code: "123456" }));
+    expect(res.status).toBe(500);
+    expect(res.headers.get("set-cookie")).toBeNull();
+    expect(prismaMock.prisma.$transaction).toHaveBeenCalledOnce();
+    expect(prismaMock.prisma.$executeRaw).not.toHaveBeenCalled();
+    expect(otplibMock.check).not.toHaveBeenCalled();
+    expect(prismaMock.prisma.authSession.create).not.toHaveBeenCalled();
+  });
 });
