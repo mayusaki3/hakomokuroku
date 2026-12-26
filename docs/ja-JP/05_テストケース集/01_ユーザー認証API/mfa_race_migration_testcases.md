@@ -727,6 +727,11 @@ U01〜U08は副ケースを必要に応じ細分化し、対象のStatements/Bra
 - 現行helper未変更の予測RED：単体2 suite 40件中、U02/U03/U04/U07・U08a〜eが9 FAIL、他31 PASS。隔離SQLite 17件中I01/I02が2 FAIL、他15 PASS。失敗ID・原因の一致が必要、依存不足・テスト構文・fixture異常をREDとはしない。実測は未実施（3対象TSの型除去後構文PASSのみ）。
 - 実RED成立後にhelper実装。GREENでは追加単体19件と既存110件（計129件、既存8 suite＋新規1 suite）全PASS・対象7ファイルの全4指標100%、隔離SQLite17件全PASSを要求する。I2の実HTTP競合とは区別する。
 
+#### V11 RED実測・V12 GREEN
+
+- V11 Windows実測（2026-12-26、checkout dd15a3987567c290efb10afa203b6513a69f31cf、Vitest 2.1.9）：単体2 suite、9 FAIL/31 PASS（40件）、隔離SQLite 2 FAIL/15 PASS（17件）、両終了コード1。U02/U03は初回P1008伝播、U04/U07は最終例外ではなく初回例外、U08a〜eは期待200/400/404/404/429に対し500。I01は実P1008・operation0回・transaction1回（期待2回）、I02は初回実P1008伝播。I03cは実P2028・operation1回でPASS、I03bもP2002・callback1回・snapshot不変。予測REDのIDと原因が一致したため、実装前RED成立。
+- V12 GREEN対象：共通helperのみ実装。初回transaction Promise失敗終了後、operation開始済みフラグがfalseかつ実Prisma known request error P1008のときだけ追加1回。開始直前にフラグを立て、追加実行の例外は透過する。受付・各route・テスト・migration SQLは変更しない。単体129件全PASS、対象7ファイルの4指標100%、隔離SQLite17件全PASSを実測するまで未合格。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

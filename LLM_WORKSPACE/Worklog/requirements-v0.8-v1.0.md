@@ -1584,3 +1584,10 @@ URLは格納しない。
 - 実SQLite suiteは16→17件。I01（旧V10-01）で実P1008×2、I02を新規追加し実際の初回transaction失敗終了後に独立writerを解除、状態不変確認後に2回目で更新1回。I03a〜c（旧V09-01/02、V10-02）はtransaction回数1のassert追補。テスト側だけのproxyで実Prisma呼出回数とrejectを観測し、観測はawait範囲に限定、finallyで解除。固定sleepによるlock解除なし。
 - Node 24.24.0型除去後の3対象TS構文確認PASS。web実依存不在のためVitest/実Prisma RED未実測、型検査未実施。現行helperでの予測REDは単体40件中U02/U03/U04/U07・U08a〜eの9件、隔離SQLite17件中I01/I02の2件。他はPASSを要求する。予測であり実測扱いしない。
 - 本番helper・認証route・SQL等の変更なし。実RED確認後にhelper実装とGREEN・対象100%再検証。I1受入、I2、GC/公開未承認。HLDocS validator未実施。
+
+
+### 21.53 GC-R01-I1-V11 RED成立・V12限定retry実装（2026-12-26）
+
+- V11 Windows実測（2026-12-26、checkout dd15a3987567c290efb10afa203b6513a69f31cf、Vitest 2.1.9）：単体2 suite、9 FAIL/31 PASS（40件）、隔離SQLite 2 FAIL/15 PASS（17件）、両終了コード1。U02/U03は初回P1008伝播、U04/U07は最終例外ではなく初回例外、U08a〜eは期待200/400/404/404/429に対し500。I01は実P1008・operation0回・transaction1回（期待2回）、I02は初回実P1008伝播。I03cは実P2028・operation1回でPASS、I03bもP2002・callback1回・snapshot不変。予測REDのIDと原因が一致したため、実装前RED成立。
+- V12 GREEN対象：共通helperのみ実装。初回transaction Promise失敗終了後、operation開始済みフラグがfalseかつ実Prisma known request error P1008のときだけ追加1回。開始直前にフラグを立て、追加実行の例外は透過する。受付・各route・テスト・migration SQLは変更しない。単体129件全PASS、対象7ファイルの4指標100%、隔離SQLite17件全PASSを実測するまで未合格。
+- 最新developが上記RED対象commitと同一であることを確認。正本API7.7・9節、詳細テスト仕様4.15、試験計画を同期。HLDocS validator・型検査/build・実GREEN未実施。実DB移行、I1受入、I2、GC/公開は未承認。
