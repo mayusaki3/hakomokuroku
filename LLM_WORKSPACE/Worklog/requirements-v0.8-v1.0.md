@@ -1616,3 +1616,10 @@ URLは格納しない。
 - 接続差分：login/totpの受付前・受付snapshot transaction終了後の待機、最終guard専用clock、共通writer初回P1008終了後・operation未開始の観測/待機、処理開始後fatal rollback/commit前crash、reissueの正規Session/TOTP成功後生成fixture。runRetryScenarioの従来before-commit retryを7.7に合わせ変更する（fatalはrollback、追加試行なし）。実競合のbusy観測も実P1008条件と回数を照合。固定clockは最終guardのみ。通常auth判断・schema/公開APIは変えない。
 - 安全差分：旧mfa-race-test-barrier.tsは明示mode・実peer検証なし、challengeIdで待機する旧方式で、現routeから未呼出。snapshot runnerはnext startをloopback bindするがRequestのHost/forwarded値のみではpeerを証明できず、server stdio ignoreもログ非露出の検証にならない。候補A（推奨、未承認）：隔離試験専用起動境界でソケット実peerを検査し、test-mode・秘密・所有DB/制御dir・独立ID・有限待機を全て満たすときのみ制御接続を有効化。通常buildには実制御実装を組み込まない方式を優先し、通常起動での無効・observerなし実HTTPも別途検証。候補B：同一buildで実peerを信頼できる起動境界から得て実行時gateのみで隔離（通常artifactに制御コードが残る、誤設定リスク）。Host/forwardedによる代替はいずれも不可。A/B承認後に具体的な起動/ビルド方式、テスト番号、REDを定義する。
 - I2-01は調査・方針提案のみ。実装・先行試験変更・HTTP実行なし。I1受入を維持。I2以降・実DB移行/GC/公開未合格・未承認、HLDocS validator未実施。
+
+
+### 21.57 GC-R01-I2-02 A案確定・隔離build/起動境界設計（2026-12-27）
+
+- 利用者A案承認。develop 1f79f43のNext config/tsconfig/package、現行route/helper/reissue、snapshot runner、旧barrier、正本詳細仕様を参照。詳細仕様4.16に同一commit/lockfileのBackups配下staging・単一adapter置換、通常build実制御非混入、隔離DB/合成鍵、実socket peer・短命一回capabilityの起動境界設計を定義。Next 14.2.5実際のrequest/module境界での成立を先行検証し、不成立なら設計へ戻る。通常.env/DB・外部headerを信頼しない。通常build observerなしHTTPとartifact検証も必須。
+- 実P1008と合成注入を区別し7.7を維持。受付後read解放、最終時計限定、fatal/commit前crash rollback、正規認証後reissue生成fixture、stdout/stderr非公開検査を規定。番号付きS01〜S11追加、既存145シナリオ・ID・129単体/17隔離回帰維持。I2-03はS01〜S06テストコード先行・RED後に実装。S07〜11は後続。
+- 設計段階のみ。テストコード/実装/HTTP未実施、Nextのbuild/起動実証未完了、HLDocS validator未実施。I1受入維持、I2/I3/I4、サービスDB移行・GC/公開未承認。

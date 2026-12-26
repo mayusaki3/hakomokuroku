@@ -746,6 +746,41 @@ U01〜U08は副ケースを必要に応じ細分化し、対象のStatements/Bra
 - I1工程の受入レビュー：V06隔離migration 5/5（001〜004、006の公開前DB-only）、V12対象単体129/129・指定7ファイルの全4指標100%・隔離SQLite17/17、V08合成SQLite rollback/atomicity/concurrency/crash基礎probe、V13型検査/build合格を照合。developとV06 f591cfbとの差分にschema・migration SQL・migration runner変更なし、V12 ee418ceとの差分は文書4件のみ。I1の定義済み工程ゲートを合格と判定する。全親ID、実HTTP・実release・GC・実サービスDBの合格を意味しない。V06/V08等の過去ログは既記録の範囲（直接SHA出力の有無・合成試験の区別）で扱う。
 - 次工程I2：既存145シナリオのrunner・旧event依存・隔離gate・時刻/故障注入・再発行fixtureの接続差分を先に棚卸しし、7.7と整合する設計/番号付き試験に基づき段階接続する。通常起動無効、非loopback拒否、不正制御ID・秘密値非露出、observerあり/なし、fresh/upgrade実HTTPの条件を維持。I2コード変更・実行は未着手。I3実GC、I4実故障復旧/切替、MIG-005/006全体/007/008、サービスDB移行・公開・GC有効化・HLDocS validatorは未完了/未承認。
 
+### 4.16 I2-02 隔離試験ビルド・起動境界（A案確定、2026-12-27）
+
+#### 4.16.1 要件・設計
+
+利用者A案承認。通常配布物に実制御機構を組み込まず、同じ対象commitの通常ビルドと隔離試験ビルドを分ける。既存API7.1〜7.7、DB schema、公開応答・認証判定を変更しない。以下は実装前設計でありNext.js 14.2.5上の動作実証は未完了。
+
+- 通常sourceに型付き制御境界（無制御adapter）を設け、通常adapterは不活性でファイル/環境変数/制御header/テスト固有実装を読込まない。実制御adapter・専用Node起動境界・fixtureはtests側のみに配置し、通常ビルドからimportしない。通常providerは現行時計・既存処理を利用する。通常build/startの機能維持。
+- 分離方法：検証対象のGit commitから共通Backups配下の検証番号/一意のstaging checkoutへ追跡ファイルを展開し、通常sourceのadapter一箇所だけを実制御adapterに置換した試験sourceを作る。元repo/通常.nextには書き込まない。Git差分・sourceのSHA-256照合（置換許可1箇所のみ）、通常/試験BUILD_ID・build種別・commit・依存lockfileを別記録する。stageには実運用.env/DB/鍵をコピーしない。依存は同一lockfileに従いfrozen/offline install、専用schemaでClient生成。キャッシュ不足・依存/型検査/build不一致は前提NGとして停止、依存更新しない。ビルド開始からDATABASE_URL等は合成専用値、独立DBを使用する。試験bundleを通常配布/起動へ転用しない。
+- 専用起動境界は127.0.0.1にbindし、incoming socketの実peerを確認。Host、Forwarded、X-Forwarded-*の値はpeer判定に使用しない。明示mode・runner生成secret・所有ディレクトリ/DB（canonical path、owner marker、一致する隔離DATABASE_URL、通常DB禁止）、group/request ID、制御許可をすべて照合。通常要求またはmode/secret欠落・不一致は既存通常処理（実制御なし）。正規の制御要求で不正ID/fixture/重複・期限超過は安全側拒否、業務更新・制御ファイルの新規作成前に可能な検査を済ませる。
+- Requestへpeer情報を渡す方法：専用Node listenerが実peer検証した要求に限りserver-generated一回限りのopaque capabilityをprocess-local registryへ登録し、内部headerで同一processの試験adapterに引き渡す。外部の同名headerは必ず除去し、adapter側で登録済み未消費・当該request/route条件一致のみ許可する。期限有・重複利用なし・finallyで破棄。通常buildにはregistryもlistenerもない。Nextのrequest変換/module境界で同じprocess内のregistry/内部headerが利用できることを先行テストで実証し、成立しなければ設計に戻る。クライアントが送るheaderのみで制御を有効化するfallbackは禁止。
+- 受け付けた独立IDの制御はprivate runner group内の合意済み固定名のみ。既存group内に限定・symlink/reparse point/逸脱・不正形式・重複・先行解放を拒否、finite timeout、cleanupは所有資材のみ。テスト制御には認証済みUserの任意指定や認証迂回を含めない。制御情報は通常の応答・認証候補・永続テーブルに含めない。
+- 接続境界：受付前待機→実読取transaction→受付後待機（transaction終了済）→最終writer。最終clockのみrequest限定、初回・追加試行それぞれ最新最終guard評価。試験用P1008注入は共通writerの初回operation開始前に限定し、初回transaction Promiseの拒否後にのみ観測・待機する。合成P1008注入と実SQLite P1008観測は別記し、実エラーはI01/I02及び既存016の観測で証明。処理開始後のfatal/commit前crashはrollback/no-retry、未確定commitも再試行しない。reissue fixtureは実Session/TOTP成功後の生成値だけを変更し、既存世代更新とコミットは実処理。
+- runnerは通常buildでobserverなしのHTTP回帰、試験buildでobserverあり145既存シナリオ及び追加安全副ケースを実行。通常buildを意図的にtest環境変数付きで起動しても試験controlが働かないことを確認する。通常/試験build graph・runtime trace・通常配布対象に実adapter/launcher/control実装が混入しないことを検査し、ソースgrepだけを合格根拠にしない。実peer拒否は専用listenerの共通peer判定を実socketで試験（必要なら試験専用のDB/routeを接続しない非loopback検査listenerで確認）。非loopback通信の試験不能は未確認でありPASSとしない。
+- stdout/stderrはrunnerが非公開で捕捉し、stream分割も考慮した合成secret/Code/hash/AuthSession/cookie/制御証拠の非露出を検査。生出力や秘密をログに保存/表示せず、合成陽性対照で検出能力を確認。単なるstdio ignoreを合格根拠としない。正常応答の正規Cookie・reissue Codeのみ既存仕様どおり。
+
+#### 4.16.2 テスト先行工程・受入条件
+
+既存027/028の番号を保持し、次の副IDを追加する。I2-03ではまずS01〜S06のテストコードを作成し、未実装の期待REDを確認した後に境界/隔離buildを実装する。S07以降のroute接続は後続工程。対象単体の4指標100%必須。fixture不備・依存不足・構文異常のみの失敗はREDとしない。
+
+| 副ID | 検証 | 合格条件 |
+|---|---|---|
+| MFA-RACE-027-I2-S01 | 通常/試験staging作成・同一基準 | commit・lockfile一致、許可adapter置換のみ、元repo/通常build不変、実.env/DBなし、異常差分/外部DB拒否 |
+| MFA-RACE-027-I2-S02 | 通常adapter単体・artifact | 制御env/headerの組合せに依存せず無制御、通常bundle/traceに実制御なし、試験bundleは分離 |
+| MFA-RACE-027-I2-S03 | 実peer/socket・内部capability | loopback可、非loopback拒否、偽Host/forwarded/内部header無効、登録外/期限切れ/別request/再利用拒否、cleanup |
+| MFA-RACE-027-I2-S04 | mode/secret・隔離所有権 | 欠落/誤値で通常動作、正規制御に必要な全条件を満たさない場合は制御不可、通常DB/path逸脱不可 |
+| MFA-RACE-027-I2-S05 | group/request/fixture安全 | 正規IDのみ、symlink/reparse・重複・不正形式・先行解放・timeout拒否、他fixture/所有外に非干渉 |
+| MFA-RACE-027-I2-S06 | ログ検査自己テスト | 合成陽性対照及びchunk分割陽性で検出、陰性では誤検知なし、秘密を再出力しない |
+| MFA-RACE-027-I2-S07 | 通常build実HTTP（027/028） | 通常起動/全control envあり/secret誤/外部偽headerで制御なし、通常結果・状態・Cookie、observerなし、正常/失敗両方 |
+| MFA-RACE-027-I2-S08 | 試験build実HTTP gate/境界 | 正規制御のみready、受付前/受付後の独立待機とread解放を確認、非認可・不正ID/fixture安全側拒否、秘密非露出 |
+| MFA-RACE-025-I2-S09 | retry・時刻・rollback/crash | 7.7条件、合成と実P1008別記、初回終了後追加1回、operation開始後追加なし、最終clock限定、状態/witness一致 |
+| MFA-RACE-023-I2-S10 | reissue限定fixture | 通常build及び不正認証で制御不可、正規認証後のみ生成置換、世代/DB更新・応答一致 |
+| MFA-RACE-028-I2-S11 | 既存HTTP回帰・両DB | 145既存シナリオの番号保持、fresh/upgradeとobserver有無の計画範囲を実測、全合格、旧runner対応表/既存129単体・17隔離試験回帰 |
+
+S01〜S11は既存145ケースを削除・置換して合格とする仕組みではない。親027/028/025等は必要な全検証成立後に判定する。現時点では設計のみ、テストコード/RED/実装/実測未実施。I1受入維持、I2/I3/I4・実DB移行/GC/公開未承認。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
