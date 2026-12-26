@@ -798,6 +798,13 @@ S01〜S11は既存145ケースを削除・置換して合格とする仕組み�
 
 実装後は同じ15契約ケースをVitest/Istanbulへ登録するwrapperを接続し、対象helperのStatements/Branches/Functions/Lines各100%を実測し不足ケースを補う。Node selftestの17件だけでは全4指標も実Next build/traceや実HTTPも認定しない。S01のbuild実体・S02の実bundle/trace・S03のNext request/module実証、S07〜S11は隔離基盤成立後に別途測定する。既存145 HTTP/129単体/17実SQLite suiteは未変更。
 
+#### 4.16.4 I2-03 Windows RED成立・I2-04 基盤初回実装
+
+- Windowsログ（2026-12-27確認、checkout 5e8dfe56c9906ce2fcb9bd38c9316fc964f30b74）でS01-P/S03-P 2 PASS、S01〜S06契約15件が全てTARGET_NOT_IMPLEMENTEDでFAIL、計17、終了コード1。実装前RED成立。
+- 5対象を初回実装：build isolationはexact commitのregular blobから空の外部workRootに通常/試験sourceを生成し、固定adapterだけ置換してcommit SHA-256再比較、合成build marker/traceを検査。通常adapterは無条件null。gate primitiveはsocket peer、owner marker/実path DB、mode/secret/明示control、短命・一回限りの文脈付きcapability。files primitiveは固定clock fixture・既存private group・有限ready/releaseのみ。log guardは合成既知値のstream別exact-byte検出とカテゴリ結果のみ。通常routeへの接続なし。
+- S01の試験用adapter template、実Next staging依存導入/ビルド、専用実HTTP listener/capability bridging、通常配布物実査、追加fault/reissue fixture/route、runnerの明示control header更新は後続。現在のstageSourcesを実projectに対しtemplate無しで実行することは不可（安全側停止）。既存runnerにあるrequest IDのみのbarrier要求は、後続で明示control付きに統一する。private directoryの書き込み権限はrunner限定が前提で、任意ローカルprocessとの競合を防ぐOS sandboxではない。log guardは既知バイト列の検査で符号化・未知値等の完全な漏洩検出を意味しない。
+- 同じ17件をVitestへ登録するwrapperを追加、テストassertは変更なし。Node 24.24.0のmjs構文、TS型除去後読込PASS、ローカルNode結果15 PASS、S03-P/aの2件のみOS interface列挙制限でFAIL、skipなし。Windows I2-04-V01でNode 17/17、Vitest 17/17と対象5ファイル全4指標100%を要求。依存無しの現環境ではVitest/型検査/buildは未実施。カバレッジ不足は不足枝を番号付きテストで補う。I2受入、I3/I4、実サービスDB移行・GC/公開は未承認。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

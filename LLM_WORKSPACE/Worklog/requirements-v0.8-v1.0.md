@@ -1630,3 +1630,10 @@ URLは格納しない。
 - develop 75ebf4aの詳細仕様4.16/試験計画/Vitest config・既存selftest/制御helperを参照し新規2テストファイルを作成。契約15件・前提2件（計17、番号付き）、合成Git・artifact・所有DB sentinel・socket probe・junction/固定fixture・ログ陽性対照を使用。実装対象5モジュールはGitHubで不存在を確認。
 - Node 24.24.0で2ファイル構文PASS。ローカル計17件中1 PASS（Git前提）、15 FAIL（TARGET_NOT_IMPLEMENTED）、S03-P前提FAIL（networkInterfaces uv_interface_addresses OS制限）、skip0、終了コード1。環境制限をREDとせず総合保留。Windowsで2前提PASS/15未実装FAILを要求。詳細仕様4.16.3に番号対応・判定根拠を記録。
 - 本番・基盤実装/依存/既存テスト変更なし。実装後は同じ試験をVitest/Istanbulへ接続し4指標100%を再測定、実Next artifact/HTTPは未実測・別gate。I1受入維持、I2・実DB移行/GC/公開未承認。HLDocS validator未実施。
+
+
+### 21.59 GC-R01-I2-03 Windows RED成立・I2-04 基盤初回実装（2026-12-27）
+
+- ユーザー提供checkout 5e8dfe56c9906ce2fcb9bd38c9316fc964f30b74のログ：Git/実socket前提2件PASS、15契約FAILすべてTARGET_NOT_IMPLEMENTED、17件・終了コード1。RED成立。最新develop同一確認後にテスト対象5モジュールのみ初回実装、同一テスト登録のVitest wrapper追加。通常route・schema・SQL・依存・既存テストassertは不変。
+- 詳細仕様4.16.4。exact commit blob staging/単一置換と合成artifact oracle、無制御adapter、socket・owner/secret・短命capability、clock/有限barrier、既知secret stream scanner。実project用instrumented template、専用listener/Next bridge、実build/trace・配布検証・他fixtureとroute/runner接続は未実装。private root書込権限とexact-byte検査の限界を明記。
+- ローカルmjs構文/TS型除去読込PASS、Node 24.24.0で15/17 PASS、S03-P/aのみuv_interface_addresses OS制限FAIL、skipなし。実Windows GREEN、Vitest Istanbul4指標100%、型検査/build・実HTTP未実測。I2-04-V01でNode/Vitest各17/17と対象5ファイル100%を要求。不足coverageは追加番号付きテストで補う。HLDocS validator未実施、I1受入維持、I2以降・実DB移行・GC/公開未承認。
