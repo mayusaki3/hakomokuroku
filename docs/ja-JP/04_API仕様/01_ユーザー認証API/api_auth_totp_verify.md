@@ -223,6 +223,7 @@ Content-Type: application/json
 - `hashRecoveryCode()` でハッシュ化して DB に保存する
 - 平文リカバリコードをレスポンスで返す
 - 有効化の最終状態確認、Recovery Code初回発行および `User.recoveryCodeGeneration` の原子的な1加算を同一書き込みトランザクションで行う。失敗時は発行と世代更新をともにロールバックする。最新世代が最大値に到達している場合は第5.7節の500 `internal_error` とし、MFA有効化・pending昇格・発行・世代加算を確定しない。新しいCodeを返さない。世代番号はレスポンスに含めない。
+- 共通MFA書き込みトランザクションの限定再試行条件は[ログイン2段階認証 API 7.7節](api_auth_login_totp.md)に従う。認証・状態更新の途中開始後やコミット成否不明時は再試行しない。
 
 ---
 

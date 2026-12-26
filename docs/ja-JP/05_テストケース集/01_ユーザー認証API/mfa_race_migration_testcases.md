@@ -93,7 +93,7 @@ GC-R01の受付時状態・Recovery Code発行世代方式と旧MFAイベント�
 | MFA-RACE-022 | 最終ガード・優先順位 | 後述のガード表の各条件を、R/TOTP成功候補とX失敗候補の受付直後に別接続で成立させ、確定確認後に解放。受付時成立の単独条件も試験。 | ガード表に一致。外部変更後のsnapshotから対象要求による追加更新なし。不要な後続判定呼出なし（単体）。 | 2H+U |
 | MFA-RACE-023 | 発行世代の正常更新範囲 | 独立fixture：新規User作成→setup→verify→reissue→通常R消費→最後のR消費→disable（残数0、正規TOTP）; 別fixtureで残存ありdisable（TOTP/Recovery Code各）。通常設定更新・参照・TOTP login・再起動も実行。 | 新規0、setup維持、verify200/10件で+1、reissue200/10件で+1、各消費200で維持、disable204空body・Code=null・MFA設定無効で+1。単体消費と全失効を区別。失敗操作は世代維持。独立全無効化APIは未実装のため将来経路の適用要件として保留。 | H+U |
 | MFA-RACE-024 | int64境界・原子性 | 各操作の正常前提を準備しg=MAX-1でverify/reissue/disable各を実行、その直前/直後状態を比較。別fixtureでg=MAXで各操作を試行。MAXで通常R消費も実行。 | MAX-1→MAXは正常、MAXから加算する操作は500（verify/reissue internal_error、disableは仕様5.7の500）、成功Code返却なし、関連属性すべて不変。R消費は200、g=MAX維持。型・値をNumberへ丸めない。 | H+U |
-| MFA-RACE-025 | 最終transactionの再試行・ロールバック | 成功/失敗候補別に、書込み後COMMIT前の例外でrollbackを強制。回復可能な一時競合では再試行前にR消費/再発行/期限到達を別transactionで確定する副ケース。回復不能例外も試験。 | rollbackした書込み/W行なし、再試行の受付情報不変。最終条件に応じ200、400、404、429、確定成功または失敗は最大1回。回復不能例外500 internal_error、部分更新・Cookieなし。 | 2H+U/W |
+| MFA-RACE-025 | 最終transactionの再試行・ロールバック | 成功/失敗候補別に、操作開始前P1008で1回だけ再試行し、その前にR消費/再発行/期限到達を別transactionで確定する副ケース。操作開始後の書込み後COMMIT前例外はrollback・再試行なしを試験。 | rollbackした書込み/W行なし、再試行の受付情報不変。最終条件に応じ200、400、404、429、確定成功または失敗は最大1回。回復不能例外500 internal_error、部分更新・Cookieなし。 | 2H+U/W |
 | MFA-RACE-026 | 期限・GC境界 | 後述の期限表に従い、期限直前・一致・後、used/unused、行残存/GC削除済、再試行で期限到達を組合せる。 | 期限内used行保持、期限到達後の行だけ削除、成功/失敗候補とも期限到達後404・非加算。GC有無で応答差なし。 | 2H+U/W |
 | MFA-RACE-027 | 観測機構の自己検証 | 隔離DB上でcounter INSERT/UPDATE/DELETE・0→0の成功更新、Challenge claim/Session INSERTをCOMMIT。別transactionで同操作をROLLBACK、2processで確定順を変える。観測なしDBと通常起動も確認。 | 全対象遷移が順序付きで観測される。成功はSession/claim等で識別、失敗は確定した加算のみ。rollback痕跡0、観測なしschemaおよび通常設定で観測table/trigger・barrierの有効化なし。 | W+2H |
 | MFA-RACE-028 | 応答・情報露出・既存契約 | 後述の応答表・ガード表を実行。両認証情報を指定してTOTP優先（TOTP正解/R有効、TOTP誤り/R有効）、端末関連付け失敗の既存回帰を追加確認。通常起動へテスト制御headerを送る。 | 応答表のstatus/body/Cookieと一致。TOTP成功時R維持、TOTP失敗/R有効ならR消費成功。端末関連付け失敗時新Session失効・Cookieなし（成功transaction自体と区別）。秘密/世代/判定内訳の新規露出なし、通常起動で外部headerによる停止/認証結果変更なし。 | H+U |
@@ -313,16 +313,16 @@ oracle自己テスト3/3 PASS（line/branch/function各100%、statement個別指
 
 ### 3.9 最終transactionの再試行・期限境界（先行テストコード）
 
-snapshot runnerに21シナリオを追加（全77件）。初期g=7n、F=2、L=nullの独立fixtureを使用。R/Xは有効/無効Recovery Code、TOTPは実時刻で生成した正しいTOTP。旧要求受付を停止し、独立DB接続による読み取りで各境界を確認する。
+snapshot runnerに21シナリオを追加（全77件、旧先行コード）。A案確定に伴い以下の目標契約へI2で接続し直す。既存シナリオIDを保持し、操作開始後の再試行を合格条件としない。旧runner本体は今回未変更。初期g=7n、F=2、L=nullの独立fixtureを使用。R/Xは有効/無効Recovery Code、TOTPは実時刻で生成した正しいTOTP。旧要求受付を停止し、独立DB接続による読み取りで各境界を確認する。
 
 | scenario（{R,X}は各1件） | 親ID | 期待 |
 |---|---|---|
-| retry-{R,X}-unchanged | 025 | 初回書込みrollback、再試行200（F=0）/400（F=3）を1回確定 |
+| retry-{R,X}-unchanged | 025 | 初回操作開始前P1008、再試行200（F=0）/400（F=3）を1回確定 |
 | retry-{R,X}-fatal | 025 | 回復不能例外500・Cookieなし、完全snapshot/witness不変 |
-| retry-{R,X}-reissue | 025 | rollback後に正規reissueでg+1、同一Rまたは無効Xを新setに含める。旧R=404、旧X=400/F=3 |
-| retry-{R,X}-locked | 025 | rollback後に専用ロック確定（合成状態）、429・追加更新なし |
-| retry-R-consumed | 025 | rollback後にS2の正規loginでRを消費、S1=404・追加更新なし |
-| retry-{R,X}-expiry / -expiry-deleted | 025/026-F | rollback後に最終判定時刻=expiry、行あり/削除済とも404・非加算 |
+| retry-{R,X}-reissue | 025 | 初回操作開始前P1008の終了後に正規reissueでg+1、同一Rまたは無効Xを新setに含める。旧R=404、旧X=400/F=3 |
+| retry-{R,X}-locked | 025 | 初回操作開始前P1008の終了後に専用ロック確定（合成状態）、429・追加更新なし |
+| retry-R-consumed | 025 | 初回操作開始前P1008の終了後にS2の正規loginでRを消費、S1=404・追加更新なし |
+| retry-{R,X}-expiry / -expiry-deleted | 025/026-F | 初回操作開始前P1008の終了後に最終判定時刻=expiry、行あり/削除済とも404・非加算 |
 | expiry-{R,X,TOTP}-equal / -deleted | 026-D/E | 受付済み、最終判定時刻=expiry、行あり/削除済とも404・非加算 |
 | expiry-{R,X}-before | 026-G（一部） | 最終判定時刻=expiry−1msで200/400確定、後から期限到達行を削除しても認証状態不変 |
 
@@ -330,8 +330,8 @@ snapshot runnerに21シナリオを追加（全77件）。初期g=7n、F=2、L=n
 
 従来のtest-mode/loopback/secret/group/request ID検証と通常運用無効化を前提とする。追加の `x-mfa-race-test-control: 1` はrunner所有の私有group内の以下のfixtureを明示的に利用する。パス・認証情報のclient指定、通常起動での利用、認証迂回、グローバル時刻変更は禁止。対応するroute側の実装・安全性テストは後続。
 
-- `<request-id>.fault.json` = `{"attempt":1,"kind":"retryable"|"fatal"}`（実JSONはkindのいずれか）。最終transaction内の成功/失敗書込み後、COMMIT前の1回目だけ例外注入。実際の再試行対象となるエラー分類を通ること。書込みが実行された後に `<request-id>.faulted.json` = `{"attempt":1,"phase":"before-commit","candidate":"success"|"failure"}` を排他的に作成し、例外を送出する。診断markerはDB確定や認証判断の根拠に使用しない。
-- retryableの場合はrollback完了後、write transactionを保持せず `<request-id>-retry.ready` を作成し、独立releaseを有限時間待機する。初回受付情報は保持、次の最終transactionの最新状態を再確認する。controllerはこの時点で完全snapshotとwitnessが受付前に一致することを確認してから別操作または時刻変更を確定し、再試行を解放する。fatalでは再試行せず500。
+- `<request-id>.fault.json` = `{"attempt":1,"kind":"retryable"|"fatal"}`（実JSONはkindのいずれか）。初回限定で、retryableは処理コールバック開始前のP1008、fatalは成功/失敗書込み後COMMIT前の例外を注入する。retryableは実際の限定分類・終了条件を通ること。発生段階を区別して `<request-id>.faulted.json` = `{"attempt":1,"phase":"before-operation"|"before-commit","candidate":"success"|"failure"}` を排他的に作成し、例外を送出する。診断markerはDB確定や認証判断の根拠に使用しない。
+- retryableの場合は初回transaction失敗終了後（処理コールバック未開始）、write transactionを保持せず `<request-id>-retry.ready` を作成し、独立releaseを有限時間待機する。初回受付情報は保持、次の最終transactionの最新状態を再確認する。controllerはこの時点で完全snapshotとwitnessが受付前に一致することを確認してから別操作または時刻変更を確定し、再試行を解放する。fatalではrollback・再試行なし・500。実競合は3.10の実エンジンmarkerと区別し、合成故障から実競合markerを生成しない。
 - `<request-id>.clock.json` = `{"now":"ISO-8601 UTC"}`。当該loginの最終期限判定にだけ適用するfixture時刻（初回受付、TOTP生成・検証、他要求、全体時計には適用しない）。初回rollback確認後に作成可能とし、再試行では最新値を読み取る。等号境界をsleepやDate.nowの偶然一致で代用しない。
 - 期限切れ行の削除は現段階ではrunnerが対象ID・User・expiresAt<=cutoffで直接実行する合成操作。実際のLoginChallenge GC、リース、バッチ、used/unused全件選別、スケジュールを検証したとは扱わない。026-A/B、E/F/Gの実GC経路、025の実DB競合エラー分類と単体故障注入等は残作業。旧027/028の安全gateを満たし、全テスト合格までGC有効化不可。
 
@@ -696,6 +696,27 @@ I1-V09 Windows実測：Vitest 2.1.9、既存10件＋追加4件の14/14 PASS。P2
 
 
 I1-V10 Windows実測：Vitest 2.1.9、16/16 PASS。V10-01 P1008、before-operation、calls=0（5553ms）、V10-02 P2028、post-deadline-query、calls=1（6576ms）。いずれもPrismaClientKnownRequestError、engineCode=null、全スナップショット不変、新規書込正常。P2002も再確認。checkout SHA直接出力なし。未確定commitの再試行許可は認定しない。候補方針A（未承認）はP1008かつoperation開始前・transaction失敗終了済みのみに追加1回を限定。P2028/P2002・operation開始後P1008・不明errorは対象外。承認後に実装前の追加番号付き分類/回数/実DB回帰試験を定義する。025/016の制御競合・再試行親IDは未合格。
+
+
+### 4.15 I1 限定再試行方針A（GC-R01-I1-V11設計）
+
+2026-12-26利用者承認。正本login/totp API 7.7を参照する。追加1回、初回失敗終了後のみ、処理コールバック開始前の実Prisma P1008に限定する。独自sleep・設定・永続状態なし。テストコードは次工程で先行作成する。
+
+| 副ID | 検証層 | 期待 |
+|---|---|---|
+| MFA-RACE-025-U01 | 単体 | 通常成功：transaction1回、予約→operation順、戻り値透過 |
+| MFA-RACE-025-U02 | 単体 | transaction開始時の実型P1008：終了後2回目、operation1回 |
+| MFA-RACE-025-U03 | 単体 | 予約SQLの実型P1008：初回operationなし、次のtransactionで1回 |
+| MFA-RACE-025-U04 | 単体 | 2回とも開始前P1008：最大2回、operationなし、最後の例外伝播 |
+| MFA-RACE-025-U05 | 単体 | operation開始後P1008およびoperation成功後のcommit応答異常：追加なし、元例外透過 |
+| MFA-RACE-025-U06 | 単体 | 開始前のP2028/P2002・その他の実型エラー・偽P1008・非Error：追加なし、例外透過 |
+| MFA-RACE-025-U07 | 単体 | 初回P1008後の2回目の別例外：追加なし、2回目の例外透過 |
+| MFA-RACE-025-U08 | 単体 | login受付情報保持、再試行後の最新期限/世代/ロック等に従う、受付再実行・Cookie/Session重複なし |
+| MFA-RACE-025-I01 | 実DB | 独立writerを保持し、実P1008が最大2回、operation0、全snapshot不変、解除後に新規呼出し成功（V10-01拡張） |
+| MFA-RACE-025-I02 | 実DB | 1回目実P1008の終了確認後、runner所有writer解除、2回目のtransactionでoperation1回、更新1回確定 |
+| MFA-RACE-025-I03 | 実DB | V09の一意制約・中途例外、V10-02の期限超過を再実行。状態不変・追加試行なし |
+
+U01〜U08は副ケースを必要に応じ細分化し、対象のStatements/Branches/Functions/Lines各100%を再測定する。既存テスト番号とV10の過去実測結果を維持する。I01/I02の初回失敗終了は実Prisma呼出しの試験側観測で制御し、固定sleepの偶然一致による試験にしない。本番テスト制御フックを追加しない。旧025/016/026の実HTTP制御gateはI2で新契約へ接続し、未実施を合格扱いしない。
 
 ## 5. 実行・記録・合格条件
 

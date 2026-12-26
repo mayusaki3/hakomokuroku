@@ -1569,3 +1569,10 @@ URLは格納しない。
 - 現行write helper、競合・詳細テスト仕様、正本個別login/totp API（3a0d835a9cdacccb189dca4c757e6388005f4b30、7.1〜7.6/追記）照合。エラー番号単独ではretry安全性認定しない。実測は競合時operation未呼出と操作開始後期限超過rollbackであり、未確定commitの結果分類は別。
 - 次方針案（未承認）：A=実測P1008かつoperation callback開始前、失敗transactionの終了確認済みのみに1回追加試行を限定（推奨）。受付候補を保持し最終時刻・状態を再確認。operation開始後P1008、P2028、P2002、不明error/commit成否不明は対象外。B=操作開始後も事前にrollback確証を得た個別エラーのみ拡張（追加検証必要）。C=全retry無効継続（既定の競合/再試行gateを満たさない）。上限・待機実装・テストは承認後決定。I2の制御rollback後retryケースは未達のまま扱う。
 - 正本API・本番コード・履歴SQL・サービスDB変更なし。自動retry無効を維持。I1全体受入保留、I2未開始、型検査/build未実施、GC/公開未承認、HLDocS validator未実施。
+
+
+### 21.51 GC-R01-I1-V11 限定retry A案承認・詳細設計確定（2026-12-26）
+
+- 利用者A承認。正本login/totp API 7.7に共通writerの限定再試行を規定、verify/reissue/disableの既存更新仕様に参照を追加。初回終了済み・operation未開始・実Prisma known request error P1008のみ追加1回（総2回）。独自sleep・設定・永続状態なしは複雑化回避の設計判断。開始直前ローカルflag、追加試行は例外伝播、受付候補保持・最新最終guard、その他error/操作開始後/未確定commitは再試行しない。
+- 詳細テスト仕様4.15にU01〜08/I01〜03の設計を先行定義。旧3.9の操作開始後retry契約はA案と不整合のため、既存シナリオIDを保持してretryableは操作開始前、書込み後故障はfatal rollback・再試行なしに改定。I2で先行runnerを接続し直す。既存過去実測V10を維持、親016/025/026の合格ではない。
+- 本番コード・テストコードは未変更。次工程は番号付きテストコードの先行作成、RED確認、本番helper実装、対象coverage4指標100%・実DB回帰・型検査/build再検証。I1未受入、I2・実DB移行/GC/公開未承認、HLDocS validator未実施。
