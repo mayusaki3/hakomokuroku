@@ -1623,3 +1623,10 @@ URLは格納しない。
 - 利用者A案承認。develop 1f79f43のNext config/tsconfig/package、現行route/helper/reissue、snapshot runner、旧barrier、正本詳細仕様を参照。詳細仕様4.16に同一commit/lockfileのBackups配下staging・単一adapter置換、通常build実制御非混入、隔離DB/合成鍵、実socket peer・短命一回capabilityの起動境界設計を定義。Next 14.2.5実際のrequest/module境界での成立を先行検証し、不成立なら設計へ戻る。通常.env/DB・外部headerを信頼しない。通常build observerなしHTTPとartifact検証も必須。
 - 実P1008と合成注入を区別し7.7を維持。受付後read解放、最終時計限定、fatal/commit前crash rollback、正規認証後reissue生成fixture、stdout/stderr非公開検査を規定。番号付きS01〜S11追加、既存145シナリオ・ID・129単体/17隔離回帰維持。I2-03はS01〜S06テストコード先行・RED後に実装。S07〜11は後続。
 - 設計段階のみ。テストコード/実装/HTTP未実施、Nextのbuild/起動実証未完了、HLDocS validator未実施。I1受入維持、I2/I3/I4、サービスDB移行・GC/公開未承認。
+
+
+### 21.58 GC-R01-I2-03 S01〜S06先行テスト作成・RED実測待ち（2026-12-27）
+
+- develop 75ebf4aの詳細仕様4.16/試験計画/Vitest config・既存selftest/制御helperを参照し新規2テストファイルを作成。契約15件・前提2件（計17、番号付き）、合成Git・artifact・所有DB sentinel・socket probe・junction/固定fixture・ログ陽性対照を使用。実装対象5モジュールはGitHubで不存在を確認。
+- Node 24.24.0で2ファイル構文PASS。ローカル計17件中1 PASS（Git前提）、15 FAIL（TARGET_NOT_IMPLEMENTED）、S03-P前提FAIL（networkInterfaces uv_interface_addresses OS制限）、skip0、終了コード1。環境制限をREDとせず総合保留。Windowsで2前提PASS/15未実装FAILを要求。詳細仕様4.16.3に番号対応・判定根拠を記録。
+- 本番・基盤実装/依存/既存テスト変更なし。実装後は同じ試験をVitest/Istanbulへ接続し4指標100%を再測定、実Next artifact/HTTPは未実測・別gate。I1受入維持、I2・実DB移行/GC/公開未承認。HLDocS validator未実施。

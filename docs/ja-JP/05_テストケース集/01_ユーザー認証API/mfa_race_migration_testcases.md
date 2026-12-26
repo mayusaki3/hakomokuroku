@@ -781,6 +781,23 @@ U01〜U08は副ケースを必要に応じ細分化し、対象のStatements/Bra
 
 S01〜S11は既存145ケースを削除・置換して合格とする仕組みではない。親027/028/025等は必要な全検証成立後に判定する。現時点では設計のみ、テストコード/RED/実装/実測未実施。I1受入維持、I2/I3/I4・実DB移行/GC/公開未承認。
 
+#### 4.16.3 I2-03 S01〜S06 テストコード先行・RED
+
+`mfa-i2-isolation-cases.mjs` に番号付き15契約ケースと2前提ケースを登録し、`mfa-i2-isolation.selftest.mjs` からNode --testで実行する。合成Git commit、隔離marker/DB sentinel、合成artifactとfixture、機密陽性対照のみを使用し、実service DB/Next routeへは接続しない。Windowsでは専用Backups配下へTEMP/TMPを上書きして実行する。S03-Pは隔離されたHTTP検査listener（業務route/DBなし）に実loopback及び実非loopback IPv4で接続する前提試験。利用可能な非loopback interface/socketがない、junction作成不能等は前提NGであってPASS扱いしない。
+
+| ID枝 | 先行試験 |
+|---|---|
+| S01-P/a/b/c | Git前提、同一commit/lockfile・adapter単一置換、元source/通常build保護、不正commit・外部パス・追跡済み.env/DB拒否 |
+| S02-a/b | 無制御adapterのenv/header非依存、合成artifact/trace陽性・陰性・欠損検出 |
+| S03-P/a/b/c | 実socket前提、実peerと偽forwarded、capability期限・登録外・文脈不一致・消費/破棄、内部header除去 |
+| S04-a/b | mode/secret/control欠落と誤値、不正ID、owner/DB/control path不一致 |
+| S05-a/b/c | 固定fixture名・形式、逸脱/junction、先行release/重複/timeout・独立ID |
+| S06-a/b | 陽性/陰性・chunk分割/stream独立検出・秘密非出力、不正needle拒否 |
+
+対象5モジュール（build isolation、通常adapter、gate、files、log guard）はdevelop 75ebf4aで不存在を確認。target不存在のみを番号別TARGET_NOT_IMPLEMENTEDとして明示し、import内部の依存不足・構文エラー等を同一分類にしない。Windows期待REDは前提2 PASS、契約15 FAIL（TARGET_NOT_IMPLEMENTED）、計17件、終了コード1。ローカルNode 24.24.0で2ファイル構文PASS、1前提PASS、15未実装FAIL、S03-Pは実環境のnetworkInterfaces uv_interface_addresses OS制限でFAIL（計16 FAIL）、skipなし。よってI2-03総合REDは未成立。Windowsで前提2件成立と失敗原因一致を確認してから実装する。
+
+実装後は同じ15契約ケースをVitest/Istanbulへ登録するwrapperを接続し、対象helperのStatements/Branches/Functions/Lines各100%を実測し不足ケースを補う。Node selftestの17件だけでは全4指標も実Next build/traceや実HTTPも認定しない。S01のbuild実体・S02の実bundle/trace・S03のNext request/module実証、S07〜S11は隔離基盤成立後に別途測定する。既存145 HTTP/129単体/17実SQLite suiteは未変更。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
