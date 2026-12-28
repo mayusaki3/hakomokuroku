@@ -849,6 +849,30 @@ V05 Windows（7788012）で共有30/30、Vitest 33/33 PASS、対象5ファイル
 
 MFA-RACE-027-I2-S03-f：固定時計で登録済みtokenに対しnull context、非POST、許可外route、不正group/request IDを個別入力し、例外を外へ出さずfalse、登録数不変を確認。正規contextで同tokenを一回消費でき、再利用不可となる陽性対照を置く（現行context不一致時の非消費契約維持）。共有へ1件追加し既存30件・障害注入3件・実装不変。V06 Node 31/31、Vitest 34/34、skip 0、5対象全4指標100%を要求。追加でJSON coverage reporterを保存し、残存未到達statementがあればstatementMapから行/列を特定する。
 
+#### 4.16.9 I2-04-V06 単体受入
+
+利用者提供Windowsログ（checkout a38c4f70c6b62c174c2524c8b73b04505cf433c5、2026-12-29）：Node 31/31 PASS（fail/cancel/skip/todo 0）、Vitest 2ファイル34/34 PASS（障害注入3件含む）、Istanbul対象5ファイルすべてStatements/Branches/Functions/Lines各100%。V06 S03-f追加後に残存statement解消。I2-04単体受入PASS。MODULE_TYPELESS_PACKAGE_JSON、baseline-browser-mapping警告はテスト失敗ではない。実Next artifact、HTTP、実route内制御、配布/I2全体、実DB移行/GC/公開の受入ではない。
+
+#### 4.16.10 I2-05 実ビルド・HTTP境界の先行成立確認（設計）
+
+既存I2-02 A案を維持し、Next 14.2.5の実build/request境界のみ先行確認する。現行login/totp routeはJSON妥当性確認後に読み取りtransactionを開始し、存在しないchallengeIdに404を返す。ここを使い、実認証ロジックを変更せず、受付前待機の到達証拠を得る。reissue/受付後/最終clock/実競合/rollbackと145ケース全体はこの段階で認定しない。
+
+- 同一commit Git blobとlockfileから既存stageSourcesで2個の独立sourceをBackups配下に生成、通常adapter/試験adapterの1箇所だけを置換。専用root・実DB不存在確認・追跡済み危険path拒否は維持、実repoの.env/DB/node_modules/.nextを利用しない。独立した所有SQLite DB/marker/合成鍵を用意。pnpm 9.15.9 frozen lockfile、Next 14.2.5と実際の依存版を証跡化し、各source内のみ依存導入・Prisma生成/適用・実buildを行う。build失敗/追跡パス拒否は前提NG、勝手に除外しない。実配布物の全検証は後続。
+- 通常は標準next start（loopback bind）。試験専用listenerは同じprocess内のNext request handlerへ接続し、IncomingMessage実peer/owner/secret/明示制御と外部内部header除去を既存gateで行う。内部header・文脈付きcapabilityを、試験adapterとlistenerが同一processの限定global bridge（Symbolキー等、通常adapterには非存在）で消費できるかを検証する。Next bundlingでmodule singletonを共有できると仮定しない。bridgeは専用起動で登録・終了時除去、通常buildは無条件null、外部headerのみでのfallback禁止。成立しなければ設計に戻る。
+- 受付前hookは既存login/totp POSTのJSON妥当性確認後、読み取りtransactionの前に限定。通常adapterはnull、試験adapterは正規capability消費時のみ所有group/requestの既存ready/release（有限待機）を使う。認証結果やDB状態は変えない。新規公開API/認証迂回/観測値cookie/レスポンス出力なし。非認可要求は通常処理または明示拒否とし制御痕跡なし。実非loopback peer検証は業務DBを接続しない専用probeのみ（既存S03-P/a維持）。
+- 検証ログはstream別非公開捕捉と既知合成値scanner、timeout/child cleanup/所有rootのみ処理を要求。正常/異常の応答、ready/release、DB状態の証跡は非機密の値に限定。
+
+| 追加副ID（接頭辞 MFA-RACE-027-I2-） | 先行実測内容 | 合格条件 |
+|---|---|---|
+| S01-R1 | 実repoの同一commit staging・依存・Prisma・実build | 2 source/DB独立、置換1箇所、lockfile一致、通常repo/DB不変、2 build成功 |
+| S02-R1 | 実Next build ID・artifact/trace | 既存oracleを実buildへ適用、通常側禁止marker/実制御/内部header非混入、試験側markerを実server bundleで確認 |
+| S07-R1 | 通常next startに正規形式の試験env/header（偽内部header含む）を送信 | JSON正常・存在しないchallengeに通常404、cookie/制御ファイルなし、DB状態不変、scanner陰性 |
+| S08-R1 | 試験listener・正規明示control付き同一404要求 | 実Next routeに到達してready生成、releaseまで未完了、release後404、cookieなし、DB状態不変、scanner陰性 |
+| S08-R2 | 試験listenerのmode off、secret不一致、明示control欠落、外部内部header偽造それぞれの要求 | 制御ファイルなし、認証迂回なし、正規404または設計済み拒否、DB状態不変 |
+| S08-R3 | 正規制御の独立request IDおよび終了処理 | 2回独立でR1成立、未登録/不正context消費拒否、後処理でcapability破棄、有限timeout、所有物のみcleanup、非機密ログ |
+
+設計段階。次は先行テストrunnerを番号付きで作成してRED（必要実装の不在を明確に分類）を確認し、それからtemplate/bridge/listener/hookを実装する。新規単体対象も4指標100%、既存I2-04 31/34とI1回帰を維持。上記はS07/S08全体を置換せず、成立後に残りの実HTTP制御・既存145シナリオへ進む。実build/HTTP未実測・I2全体未受入。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
