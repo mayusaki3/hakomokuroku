@@ -1637,3 +1637,12 @@ URLは格納しない。
 - ユーザー提供checkout 5e8dfe56c9906ce2fcb9bd38c9316fc964f30b74のログ：Git/実socket前提2件PASS、15契約FAILすべてTARGET_NOT_IMPLEMENTED、17件・終了コード1。RED成立。最新develop同一確認後にテスト対象5モジュールのみ初回実装、同一テスト登録のVitest wrapper追加。通常route・schema・SQL・依存・既存テストassertは不変。
 - 詳細仕様4.16.4。exact commit blob staging/単一置換と合成artifact oracle、無制御adapter、socket・owner/secret・短命capability、clock/有限barrier、既知secret stream scanner。実project用instrumented template、専用listener/Next bridge、実build/trace・配布検証・他fixtureとroute/runner接続は未実装。private root書込権限とexact-byte検査の限界を明記。
 - ローカルmjs構文/TS型除去読込PASS、Node 24.24.0で15/17 PASS、S03-P/aのみuv_interface_addresses OS制限FAIL、skipなし。実Windows GREEN、Vitest Istanbul4指標100%、型検査/build・実HTTP未実測。I2-04-V01でNode/Vitest各17/17と対象5ファイル100%を要求。不足coverageは追加番号付きテストで補う。HLDocS validator未実施、I1受入維持、I2以降・実DB移行・GC/公開未承認。
+
+
+
+### 21.60 GC-R01-I2-04-V01 Windows機能GREEN成立・V02カバレッジ再測定（2026-12-28）
+
+- 利用者提供checkout ceb8a3467e18962fe6c703dcd58d76c812dd06afのWindowsログ：Node selftest 17/17 PASS（skip/cancel/todo 0）、Vitest 2.1.9/Istanbul 17/17 PASS。S03-P/a実socketも成立。MODULE_TYPELESS_PACKAGE_JSON及びbaseline-browser-mapping警告は今回の失敗ではない。
+- Coverageは通常adapter 1ファイルのみ全4指標100%。残る4 helperは未計測であり、5対象の受入条件は未達（不足率未確定）。vitest.config.mtsにはcoverage除外の上書きがなく、Vitest v2既定のtest?(s)/**除外が該当（https://v2.vitest.dev/config/#coverage-exclude）。
+- V02は同一テスト・実装を用い、CLIでcoverage.includeを対象5ファイルに限定、coverage.excludeを**/*.spec.*に上書きしcoverage.all=trueで欠落防止、Backups/hakomokuroku/GC-R01-I2-04-V02配下にログと専用coverageを保存。5ファイルが全て出力されることと各4指標を確認し、不足時は番号付き追加テストを設計する。共通Vitest設定、依存、実装、既存テストを変更しない。
+- I2-04機能GREENのみ成立、カバレッジgate保留。実Next artifact/HTTP、I2全体、I3/I4、実DB移行・GC/公開は未承認。HLDocS validator未実施。
