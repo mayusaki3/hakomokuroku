@@ -1676,3 +1676,10 @@ URLは格納しない。
 - 利用者Windows checkout 17ee5bfログ：Node 29/29（skip 0）、Vitest 32/32（障害注入3/3含む）。全体Stmts 99.66/Branch 99.61/Funcs 100/Lines 100。通常adapter/build/files/log全指標100%、gateのみ98.91/98.73/100/100、残り1 statement/1 branchは75行目。警告は失敗ではない。
 - 現行gate 75行目のnullish ownerId側を不足候補とし（V04 LCOV枝ID未提供）、詳細仕様4.16.7を先行追加、共有S04-eでownerId欠落/undefined/null、marker null/ownerId欠落、DB/control不変と復元後正規capability一回消費を検証。既存29件、障害注入3件、実装/依存/設定不変。ローカル構文PASS、追加ケース限定Node 1/1 PASS。全体再測定は未実施。
 - V05 Windows Node 30/30、Vitest 33/33、skip 0、対象5ファイル全4指標100%を要求。I1受入・I2機能GREEN維持、I2 coverage/実Next build/HTTP、I3/I4、実DB移行・GC/公開未承認。HLDocS validator未実施。
+
+
+### 21.65 GC-R01-I2-04-V05 Windows全件PASS・V06残存statement対応（2026-12-29）
+
+- 利用者Windows checkout 7788012：共有30/30、Vitest 33/33 PASS。対象5ファイル各Branch/Funcs/Lines 100%、全体Stmts 99.66%、gateのみ98.91%、未到達行表示なし。S04-eで最後のbranch到達、statementは1残存。通常adapter/build/files/log各4指標100%。
+- 最新gateと全consume呼出を照合し、登録済みtoken＋不正形式contextの50行目同一行catchを残存候補と特定（statementMap未取得なので未確定）。詳細仕様4.16.8先行追加、共有S03-fで不正context非消費・例外非露出・正規一回消費を検証。ローカル構文/限定Node 1/1 PASS。既存30/障害注入3・実装・設定不変。
+- V06はWindows Node 31/31、Vitest 34/34、skip 0、5対象全4指標100%を要求。JSON reporterもCLI追加し残存時はstatementMapで位置を特定。I1受入・I2機能GREEN維持、I2 coverage/実Next build/HTTP、I3/I4、実DB移行・GC/公開未承認。HLDocS validator未実施。
