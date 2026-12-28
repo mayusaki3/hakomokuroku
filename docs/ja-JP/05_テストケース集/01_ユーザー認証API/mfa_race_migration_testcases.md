@@ -805,6 +805,32 @@ S01〜S11は既存145ケースを削除・置換して合格とする仕組み�
 - S01の試験用adapter template、実Next staging依存導入/ビルド、専用実HTTP listener/capability bridging、通常配布物実査、追加fault/reissue fixture/route、runnerの明示control header更新は後続。現在のstageSourcesを実projectに対しtemplate無しで実行することは不可（安全側停止）。既存runnerにあるrequest IDのみのbarrier要求は、後続で明示control付きに統一する。private directoryの書き込み権限はrunner限定が前提で、任意ローカルprocessとの競合を防ぐOS sandboxではない。log guardは既知バイト列の検査で符号化・未知値等の完全な漏洩検出を意味しない。
 - 同じ17件をVitestへ登録するwrapperを追加、テストassertは変更なし。Node 24.24.0のmjs構文、TS型除去後読込PASS、ローカルNode結果15 PASS、S03-P/aの2件のみOS interface列挙制限でFAIL、skipなし。Windows I2-04-V01でNode 17/17、Vitest 17/17と対象5ファイル全4指標100%を要求。依存無しの現環境ではVitest/型検査/buildは未実施。カバレッジ不足は不足枝を番号付きテストで補う。I2受入、I3/I4、実サービスDB移行・GC/公開は未承認。
 
+#### 4.16.5 I2-04-V03 カバレッジ不足箇所と追加単体テスト設計
+
+V02のWindows LCOV（実装ceb8a34、17/17 PASS）にて全5対象を計測した。未到達は分岐32（build 16/files 5/gate 10/log 1）、行13（build 6/files 1/gate 6）、関数1（gate discard）。通常adapter全指標100%。下表の行番号は現行実装を基準とした追跡情報であり、合格条件は期待動作と実測カバレッジの両立である。
+
+| 追加副ID（接頭辞 MFA-RACE-027-I2-） | 入力・操作 | 期待結果 | 主な未到達行/分岐 |
+|---|---|---|---|
+| S01-d | 合成repoで存在しない正規形式commit、非絶対dir、通常ファイルをdir指定、非空staging | 個別の該当エラー・元repoと既存sentinel不変 | 22,28,30-31,84 |
+| S01-e | Git index/treeで非regular（symlink mode）、case-fold衝突、必須template欠損の独立commitを作成（OSのsymlink権限に依存しない） | 各対象を個別拒否、staging空 | 66,68,71 |
+| S01-f | 実Git executable mode blobを含む正常stagingを生成し、別commit/別rootのresult、余分ファイル、junctionを個別に加える | executable blobバイト一致、identity/path/link異常を拒否。元repo・外部sentinel不変（WindowsのUnix permission bitは合格条件にしない） | 96,113,125-126,130 |
+| S01-g | 基盤単体のfs.writeFileに対象staging限定の一度だけEIOを注入。両出力dir生成後に発生させる | 同じ障害を返し、作成した2dirを削除、元repoと外部sentinel不変 | 103-104 |
+| S01-h | 正常staging内の指定検査ファイルのlstatのみspecial entry相当を返す（Windowsで実FIFO等の生成を要求しない） | 内容読取前にspecial entry拒否、所有外非干渉 | 115-116 |
+| S02-c | 通常/試験build rootの同一・入れ子、空BUILD_ID、同一BUILD_ID | identity/root overlapを個別拒否 | 143,146 |
+| S02-d | 通常artifactに禁止名のファイル、files無/非配列・非文字列要素のtraceを個別配置 | 禁止名、invalid traceを個別拒否。修復後に正常対照PASS | 149,155-156 |
+| S03-d | capability lifetime不正値、既定registry、固定時計で1024件発行後に追加1件、破棄後の再発行 | 不正設定拒否、上限超過拒否、破棄/回復・token再利用不可 | 29-30,40 |
+| S03-e | 合成IncomingMessageの混在case内部headerをrawHeaders/header両方に含め、通常要求・正規要求で処理。発行tokenをgate.discard後にconsume | raw内部header全除去、他header保持、破棄token拒否、次の独立要求のみ正常 | 106-108,131 |
+| S04-c | ownerRoot相対/ファイル、owner marker有効形式IDの不一致、controlDir junctionを外部sentinelへ向ける | 正規owner以外は個別拒否、外部sentinel不変 | 63,65-66,75 |
+| S04-d | fixture header付きlogin routeと正規reissue route、通常controlなしのfixture単独要求 | loginはdenied、reissueにのみ一回capability、外部header除去（実認証後生成の検証はS10） | 120-121 |
+| S05-d | 任意clock欠落、4097バイトfixture、固定名のディレクトリ/複数hardlink | 欠落null、過大/非regular/多重link拒否、外部ファイル不変 | 32-33,56,57 |
+| S05-e | timeoutMs未指定でready確認後に正規release、独立ID | 既定値で有限プロトコル完了（テストの待機上限は別に設定） | 66 |
+| S05-f | 正規group内の固定fixtureのlstatに限定してEACCESを注入 | ENOENTに変換せず同一障害を返す | 31 |
+| S06-c | 無効stream名、Bufferでないchunkをそれぞれ投入し、正常陽性/陰性対照 | 無効入力を拒否し検出状態不変、正常入力で既知値のみ検出 | 23 |
+
+実Git/FS/owner/registry/streamによる12件は共有Node/Vitest登録に追加する。S01-g/hとS05-fの3件はVitest専用の障害注入として別specに分離する。mock対象はNode標準依存の指定操作・指定パスのみ（他は実処理、mock結果を実装の戻り値に置換しない）。障害注入が実際に発生したこと、期待エラー・副作用/cleanupをassertし、各ケース後に解除する。実装へのテスト専用分岐追加、既存ケースの変更、skip、Istanbul除外は禁止。fixtureは所有Backups配下の一時rootだけを利用する。
+
+目標実行数：共有Node 29件（既存17＋追加12）、Vitest 32件（共有29＋障害注入3）。全件PASS、skip 0、5対象それぞれ4指標100%を実測する。不足枝が残ればLCOVで追跡する。実build/HTTPの合格とは区別する。現時点は追加テスト設計で、コード・実測未実施。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
