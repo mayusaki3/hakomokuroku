@@ -907,6 +907,23 @@ Windows checkout 1d3a29327d3155c8071769e897f1dbef8b1f6b61、Node 33/33（fail/ca
 
 V04は現行mfa-i2-next-boundary.selftest.mjsの既定6件を同一HEAD指定の独立Backups rootで実行。MFA_I2_PROOF_COMMITに正確なHEAD、MFA_I2_PROOF_ROOTに実repoと非重複の絶対正規パス、TEMP/TMP/TMPDIRもBackups配下。通常／試験各独立source・node_modules・所有SQLite（Prisma migrate deploy）・実Next 14.2.5 build、pnpm 9.15.9 frozen install。S01-R1/S02-R1/S07-R1/S08-R1–R3全6件PASS、fail/cancel/skip/todo 0、終了0を要求。意図的timeout含む、実socket/ready/release/DB論理fingerprint・artifact/trace・既知合成値ログscanner・child cleanupを既存runnerで確認。実repo・実サービスDB/env不使用（ソース証跡のみ元repoを参照）。証拠ディレクトリ保持、機密や生child出力は公開しない。実行前段階で未測定。I2全体/145ケース/I3/I4/実DB移行/GC/公開未承認。
 
+#### 4.16.16 I2-05-V04 実Next境界GREEN受入PASS
+
+利用者提示のWindows実測ログ（checkout 593c32c0f0f127080751269a3772cf330299b012、Node v24.15.0、pnpm 9.15.9）：通常／試験の各独立buildでpnpm version、frozen dependencies、Prisma generate、所有隔離SQLiteへのPrisma migrate deploy、Next buildがすべてPASS。既存runnerのNext 14.2.5・実BUILD_ID・正確なstaging照合条件を通過。S01-R1/S02-R1/S07-R1/S08-R1〜R3の6/6 PASS、fail/cancel/skip/todo 0、ExitCode 0、総時間352993.607 ms。
+
+| 副ID（MFA-RACE-027-I2-） | 実測結果 | 確認範囲 |
+| --- | --- | --- |
+| S01-R1 | PASS | 同一commitの独立source・build、所有DB、固定version、元source witness |
+| S02-R1 | PASS | 実artifact/traceの通常・試験分離 |
+| S07-R1 | PASS | 通常buildで制御env/headerがあっても非干渉、404/DB不変 |
+| S08-R1 | PASS | 試験buildの受付前ready/release、404・Cookieなし・DB不変 |
+| S08-R2 | PASS | 制御無効/未認証の非干渉、404・DB/制御file不変 |
+| S08-R3 | PASS | 独立IDの順次検証、不正context拒否、意図的timeout、capability/child cleanup |
+
+証拠保存先：Backups/hakomokuroku/GC-R01-I2-05-V04（boundary-test.log、temp）。既知合成値のcaptured log scannerも既存runnerの合格条件を通過。本結果は利用者提示ログと対象commitのrunnerのassertionに基づく受入であり、子processの生出力・保存された証拠の個別再検査は未実施。ログscannerの対象は既知合成値。存在しないchallengeの受付前境界が対象で、正規認証成功、受付snapshot後のread解放・並行待機、実競合、最終clock/retry/fatal/crash、reissue、fresh/upgrade全回帰を証明しない。
+
+V04実境界をPASSと判定する。I1/I2-04/I2-05単体の既受入を維持し、S07/S08全体、S09/S10/S11、既存145シナリオ、I2全体、I3/I4、実サービスDB移行・GC/公開は未承認。HLDocS validator未実施。次工程の未完了境界の整理・段階接続設計は別途承認。本更新では既存仕様・実装・テスト条件を変更しない。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

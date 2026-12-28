@@ -1725,3 +1725,10 @@ URLは格納しない。
 - 利用者添付Windowsログ、checkout 7a7cf1404208ce25745c5de041ac7a81d482e415：9 suites 129/129・7対象全4指標100%（全計測100%）、所有隔離SQLite 17/17（1反復）。並行400×4/429×1、count5、Recovery 400/200、P2002非retry、P1008前calls0、P2028後calls1、実P1008 retry attempts2/operation1を再確認。tscエラー出力なし、最終V03 commands completed.（終了コード判定通過）。V03回帰PASS。
 - V04既存6 Rケース不変、実HEAD指定・独立Backups root/tempで通常/試験両実Next 14.2.5 build・pnpm 9.15.9 frozen install・所有DB migrate deploy・実loopback HTTP/非漏洩/cleanup。6/6・fail/cancel/skip/todo0・終了0必須。詳細仕様4.16.15・計画更新。証拠root保持、実行前で未測定。
 - 既受入I1/I2-04/I2-05単体維持。I2全体/145ケース/I3/I4/実DB移行/GC/公開未承認。HLDocS validator未実施。
+
+
+### 21.72 GC-R01-I2-05-V04 Windows実Next境界GREEN受入PASS（2026-12-29）
+
+- 利用者提示のWindows実測ログ（checkout 593c32c0f0f127080751269a3772cf330299b012、Node v24.15.0、pnpm 9.15.9）：通常／試験の各独立buildでpnpm version、frozen dependencies、Prisma generate、所有隔離SQLiteへのPrisma migrate deploy、Next buildがすべてPASS。既存runnerのNext 14.2.5・実BUILD_ID・正確なstaging照合条件を通過。S01-R1/S02-R1/S07-R1/S08-R1〜R3の6/6 PASS、fail/cancel/skip/todo 0、ExitCode 0、総時間352993.607 ms。
+- 実artifact/traceの分離、通常buildの制御非干渉、試験buildの正規受付前ready/releaseと404維持、制御無効/未認証、不正context・独立ID・意図的timeout・child cleanup、DB論理fingerprint不変及び既知合成値のcaptured log非露出を既存runnerで確認。証拠保存先：Backups/hakomokuroku/GC-R01-I2-05-V04（boundary-test.log、temp）。詳細仕様4.16.16・試験計画追記。
+- 本結果は利用者提示ログと対象commitのrunnerのassertionに基づく受入であり、子processの生出力・保存された証拠の個別再検査は未実施。ログscannerの対象は既知合成値。存在しないchallengeの受付前境界が対象で、正規認証成功、受付snapshot後のread解放・並行待機、実競合、最終clock/retry/fatal/crash、reissue、fresh/upgrade全回帰を証明しない。 I1/I2-04/I2-05単体の既受入を維持し、V04実境界ゲートをPASSとする。S07/S08全体、S09/S10/S11、既存145件、I2全体、I3/I4、実サービスDB移行・GC/公開は未承認。HLDocS validator未実施。次工程はこれらの未完了境界の整理と段階接続設計（別途承認）。本更新は記録のみ。
