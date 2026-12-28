@@ -1732,3 +1732,10 @@ URLは格納しない。
 - 利用者提示のWindows実測ログ（checkout 593c32c0f0f127080751269a3772cf330299b012、Node v24.15.0、pnpm 9.15.9）：通常／試験の各独立buildでpnpm version、frozen dependencies、Prisma generate、所有隔離SQLiteへのPrisma migrate deploy、Next buildがすべてPASS。既存runnerのNext 14.2.5・実BUILD_ID・正確なstaging照合条件を通過。S01-R1/S02-R1/S07-R1/S08-R1〜R3の6/6 PASS、fail/cancel/skip/todo 0、ExitCode 0、総時間352993.607 ms。
 - 実artifact/traceの分離、通常buildの制御非干渉、試験buildの正規受付前ready/releaseと404維持、制御無効/未認証、不正context・独立ID・意図的timeout・child cleanup、DB論理fingerprint不変及び既知合成値のcaptured log非露出を既存runnerで確認。証拠保存先：Backups/hakomokuroku/GC-R01-I2-05-V04（boundary-test.log、temp）。詳細仕様4.16.16・試験計画追記。
 - 本結果は利用者提示ログと対象commitのrunnerのassertionに基づく受入であり、子processの生出力・保存された証拠の個別再検査は未実施。ログscannerの対象は既知合成値。存在しないchallengeの受付前境界が対象で、正規認証成功、受付snapshot後のread解放・並行待機、実競合、最終clock/retry/fatal/crash、reissue、fresh/upgrade全回帰を証明しない。 I1/I2-04/I2-05単体の既受入を維持し、V04実境界ゲートをPASSとする。S07/S08全体、S09/S10/S11、既存145件、I2全体、I3/I4、実サービスDB移行・GC/公開は未承認。HLDocS validator未実施。次工程はこれらの未完了境界の整理と段階接続設計（別途承認）。本更新は記録のみ。
+
+
+### 21.73 GC-R01-I2-06 残存HTTP境界棚卸し・段階接続設計案（2026-12-29）
+
+- develop 415678fb2941c882ab6a5a4cd4a8c94e551fe608 のAPI7.7/reissue、詳細仕様、現行route/writer、I2 adapter/gate/files/listener/harness、snapshot runnerとfixture/oracle照合。snapshot runner blob dcfe96097eceaab74a5944fd600da94128beca30 の定義のみ評価、145件/一意145件。実HTTP未実施。現行は受付前のみ接続、旧runnerの通常next start・継承env・stdio ignore・旧barrier、処理開始後retry、malformed 500期待を確認。
+- 詳細仕様4.16.17・計画へ設計案追記。A:所有harness/共有試験DBの独立2processと通常build別DB正常/失敗、B:受付前後独立待機・read解放、C:最終clock/限定retry/実P1008/fatal/crash/restart、D:正規reissue生成fixtureとC依存ケース、E:145件・旧runner対応・fresh/upgrade/Wありなし/通常無制御。API7.7・世代/認証契約・一回capability/所有root/非漏洩を維持。各段階テスト先行・期待RED・GREEN、対象単体4指標100%、既存129/17、33/36、実境界6件・型検査/build回帰。1反復先行、最終20反復matrixは詳細設計で確定。
+- 設計案のみ、コード・テスト変更/実行なし。承認後A詳細テスト設計。既受入I1/I2-04/I2-05維持、I2全体/I3/I4・実DB移行/GC/公開未承認、HLDocS validator未実施。

@@ -924,6 +924,32 @@ V04は現行mfa-i2-next-boundary.selftest.mjsの既定6件を同一HEAD指定の
 
 V04実境界をPASSと判定する。I1/I2-04/I2-05単体の既受入を維持し、S07/S08全体、S09/S10/S11、既存145シナリオ、I2全体、I3/I4、実サービスDB移行・GC/公開は未承認。HLDocS validator未実施。次工程の未完了境界の整理・段階接続設計は別途承認。本更新では既存仕様・実装・テスト条件を変更しない。
 
+#### 4.16.17 GC-R01-I2-06 残存HTTP境界の棚卸し・段階接続設計案（2026-12-29）
+
+参照：develop 415678fb2941c882ab6a5a4cd4a8c94e551fe608 のAPI 7.1〜7.7、reissue API 6、詳細仕様4.16.1〜4.16.16、現行login/totp・reissueと共通writer、通常/試験adapter、gate/files、専用listener/harness、snapshot runner（blob dcfe96097eceaab74a5944fd600da94128beca30）及び既存fixture/oracle。シナリオ定義のみ評価し145件・一意145件（安全6、入力5、端末1、guard54、lock境界18、TOTP3、競合11、lock順4、世代4、lifecycle1、limit11、retry/期限21、受付前1、実競合2、crash2、再起動1）を再確認。実HTTP未実行。V04の6件は変更しない。
+
+**現行差分と接続制約**
+
+- 通常adapterは無制御、試験adapterとlistenerは一回capabilityの受付前待機のみ。受付read終了後・最終guard時刻・writer故障/観測・reissue生成の制御は未接続。既存snapshot runnerは通常next start、継承env、stdio ignore、旧barrier/fixture、単一所有DBを使用し、I2-05 harnessはbuild種別ごとの固定所有root/DB及び専用listenerを使用する。後者の安全条件を維持し、同じ試験source/所有DBを使用する独立2processの制御接続を先に成立させる。通常build用DBと試験build用DBの共用は禁止。証拠root外・運用env/DB・任意PIDへの操作は禁止。
+- 試験adapterは一回capabilityを消費して認可済み要求内の型付き制御コンテキストを取得する方式を推奨。各phaseをその要求内に束縛し、他要求への共有・capability再利用・headerのみでの認可は禁止。受付前・受付後を区別した許可済み固定phaseと独立ID（V04の受付前契約は互換保持）、有限待機、重複/先行解放拒否、終了/失敗/切断時cleanup。通常adapterは環境/制御header/fixtureを読まない。試験fixtureは合成値に限定し、厳密型/サイズ/パス/route/phaseチェック。試験用contextや秘密をHTTP/業務DBへ追加しない。
+- 受付後待機は整合読取transactionが終了し候補が確定してから、最終writer開始前とする。待機中の独立writer成功を別接続で実測し、元snapshot/candidateを保持する。通常・前段拒否要求から不要な待機を発生させない。時計は最終guard評価のみ、各試行の最新時刻（試験用固定値は要求限定）を使用し、受付、TOTP、全体時計、待機timeoutへ適用しない。
+- 既存runRetryScenarioの「書込み後にretryable注入し再試行」はAPI7.7と不整合。番号・期待業務結果・rollback/witness検査を維持して、初回operation未開始の実型P1008（合成注入と実SQLite別記）・transaction Promise拒否完了後の待機へ移す。2回目は追加なし、更新/Session/Device/Cookie重複なし。処理開始後のfatal/例外はrollback/no-retry。crashのみ試験専用のcommit前到達markerと有限待機を設け、runner所有childの一致を確認して終了させる。通常の受付/再試行待機はtransaction外。実競合は独立native writerと実P1008/operation回数を要求する。固定sleepでの推測不可。
+- reissueのfixtureは既存Session/TOTP認証を実際に通過した後、10件生成値のみ置換。世代の原子的加算、hash保存、応答、失敗時rollbackは変更しない。不正認可・通常buildでは生成置換不可。旧runnerのreissue制御headerのみでの使用禁止。旧安全ケースのmalformedに対する500期待は、I2-05で実証済み専用listenerの403 forbidden（認可済み不正context）、DB/制御file不変へ対応付ける案。公開APIのエラー契約変更ではない。その他既存期待値の変更は正本に根拠がある場合だけ個別レビューする。
+
+**段階接続順序案（各段階で番号付き詳細テスト→テストコード→期待RED→実装→GREENを独立して成立させる）**
+
+| 工程案 | 対応副ID | 内容・受入ゲート |
+| --- | --- | --- |
+| I2-06-A | S07/S08（基盤・正常/異常） | 所有harnessとsnapshot runnerの接続、2process共有試験DB、通常build別DB/Wなし、正常200/失敗400・正規Cookie/DB状態、制御envありでも無制御、捕捉ログ・停止/再起動の所有確認。V04 R6再実測 |
+| I2-06-B | S08（受付境界） | 受付前後を分離、同一challengeを含む独立IDで同時待機・個別解放、独立writer成功、候補保持、既存競合11・guard54・lock順4・受付前1等を段階検証。最終clock依存ケースはCで実施 |
+| I2-06-C | S09 | 最終clock、限定retry、実P1008、fatal rollback/commit前crash、restart、期限/lock境界。旧retry/期限21・lock境界18・実競合2・crash2・再起動1を対応付け。reissue依存retryケースはD成立後に実施 |
+| I2-06-D | S10 | 正規reissue限定生成fixture、世代4・lifecycle1・limit11の回帰とCのreissue依存ケース、正常/不正認証・通常buildの非干渉 |
+| I2-06-E | S11 | 145件のID/名前/期待結果対応表、旧event依存2 runnerの置換証拠（削除/skipで合格にしない）、fresh/upgradeの実migration・保持認証007、Wあり/なし・通常build無制御、全回帰 |
+
+上表は実装順の提案であり、各段階の実測件数は重複するため合算しない。最終145件一覧と適用範囲で漏れを照合する。まず各段階限定の1反復から開始し、最終回帰は既定例の20反復（fresh/upgrade・Wあり、upgrade Wなしの既定3シナリオ、基礎Wなし及び通常build非制御の別証拠）を候補とし、詳細テスト仕様で実行matrix・最終stress回数を確定する。Wなしのmixed-simultaneousは制御付き/観測なしと通常build無制御を区別し、確定順の証拠としない。db pushと実migrationを区別。再発行・実競合・crash・MIG-007を含め未実測を合格としない。
+
+全段階で対象単体4指標100%、既存129単体・17隔離SQLite・I2-05共有33/障害注入3及びV04 6件、型検査、実build/trace・ログ非露出を維持する。OS/依存/fixture前提NGを期待REDとしない。Windows Temp不使用、`Backups/hakomokuroku/GC-R01-I2-06-<段階・検証番号>` 配下に一意root/temp/非機密証拠を記録。I1/I2-04/I2-05受入は既測範囲で維持。I2全体/I3/I4、MIG-005/006全体/007/008、実サービスDB移行・GC/公開は未承認。HLDocS validator未実施。本節は設計案のみ、詳細ケース追加・実装・HTTP実測は未着手。承認後、Aの詳細テスト設計から開始する。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
