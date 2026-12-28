@@ -889,6 +889,12 @@ MFA-RACE-027-I2-S03-f：固定時計で登録済みtokenに対しnull context、
 - 追加単体 MFA-RACE-027-I2-S03-g（gateの実registry count：issue/consume/discard/closeの状態変化）およびS03-h（試験adapter：bridgeなし/不正、tokenなし、query付き、正規context、欠落context、障害伝播）を先行追加しローカル期待RED 2/2後に実装、限定GREEN 2/2。共有Node 33件中31 PASS、既存S03-P/aのみ環境のuv_interface_addresses制限FAIL、skip 0。I2-04の既存31件assertを保持。新単体対象templateを含む6対象のIstanbul全4指標100%、Node 33/33・Vitest 36/36、I1 regressionはWindows再検証必須。新規実build/listener/harnessは実HTTP6件で統合検証、現状mjs構文のみPASS、TypeScript実build未実施。実Next bridge成立は未実証。
 - GitHubの実commit e6cd2b0のtree metadataのみを確認（475 regular blobs）。追跡中の `.env`、`apps/web/.env`、`prisma/dev.db` は既存stageSourcesの禁止入力に該当。内容を読まず、追跡解除/削除/除外も行っていない。このまま実repo stagingは前提NGとなる。利用者判断待ち：A（推奨）はローカルの実ファイル/DBをBackupsへ保全、追跡のみ解除・ignore登録、履歴非改変、過去に実秘密を含んだ場合は別途管理者対応。Bは実repoの追跡状態を維持して明示的な除外を設計変更（未承認）。いずれも既存禁止条件を無断緩和しない。現状通常/試験build/HTTP未実施、GREEN実測は前提解消後。
 
+#### 4.16.13 I2-05-P01 実repo禁止入力の追跡解除・前提再確認
+
+利用者A案承認。Windows P01（2026-12-29）：対象3ファイル及び .gitignore のBackups退避・SHA-256一致、対象3ファイルの追跡解除後もローカル実体・SHA-256一致、ignore確認、限定4ファイルcommit/push、全てPASS。バックアップは共通Backups配下 hakomokuroku/GC-R01-I2-05-P01/20261229-024215。GitHub develop 6072049a5b99d175739a7927c0b0d2cbcdd121b2 の非切断tree metadataで3ファイル不存在、現行 .gitignore に対象3件とSQLite sidecar除外を確認。内容未読、過去履歴非改変。過去に実秘密が含まれた場合の失効・更新等は別途管理者対応。stageSourcesの禁止条件は変更しない。P01はこの3禁止入力の前提解消でのみPASS、実ステージング及びNext build/HTTPは未検証。
+
+次はI2-05-V02 Windows共有Node33件・Vitest36件（障害注入3件）、skip/cancel/todo 0、通常adapter/試験template/build/gate/files/logの6対象全4指標100%を確認する。I1回帰と実Next境界6件は後続の別検証で実施する。I2全体/実DB移行/GC/公開未承認。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

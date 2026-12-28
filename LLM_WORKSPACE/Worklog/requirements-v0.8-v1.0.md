@@ -1704,3 +1704,10 @@ URLは格納しない。
 - 利用者Windows checkout e6cd2b0：6/6 TARGET_NOT_IMPLEMENTED、fail6/cancel/skip/todo0、終了1、expected RED PASS。最新6 Rケース不変。試験template/専用Next listener/owned dependency-Prisma migrate deploy-build-child harness、login/totp受付前adapter awaitを実装。通常adapter不変、判定/DB更新/SQL/lockfile不変。同一process Symbol bridge・実socket gate・registry消費・有限ready/release、private IPC、専用root/env、captured scanner。詳細仕様4.16.12・計画更新。
 - S03-g/h単体先行ローカルRED 2/2、実装後限定GREEN 2/2。共有Node33中31 PASS、既存S03-P/aのみuv_interface_addresses環境制限FAIL、skip0。mjs構文PASS、非staged harness直接起動拒否PASS。Windows33/36、6対象全4指標100%及びI1回帰、TypeScript/実Next build/HTTP未実施。
 - 実commit Git tree metadata（475 blobs）に追跡済み .env、apps/web/.env、prisma/dev.db の3禁止入力を確認。内容未読、除外/削除なし。既定stageSourcesは安全側拒否するため実repo GREEN前提NG。利用者の方針決定待ち（A推奨：Backups保全・追跡解除とignore、履歴非改変。B：明示的設計変更で除外）。実build/HTTP起動なし。I1/I2-04の既受入維持、I2実HTTP/145ケース、I3/I4、実DB移行/GC/公開未承認。HLDocS validator未実施。
+
+
+### 21.69 GC-R01-I2-05-P01 Windows前提対策PASS・単体GREEN再開（2026-12-29）
+
+- 利用者A案承認。Windows P01ログ：3ローカルファイル＋.gitignoreの退避・SHA-256一致、追跡解除後3実体のSHA-256維持、ignore確認、4ファイル限定commit/push成功。Backups/hakomokuroku/GC-R01-I2-05-P01/20261229-024215。P01 PASS。
+- GitHub develop 6072049a5b99d175739a7927c0b0d2cbcdd121b2 の非切断tree metadataで3禁止入力不存在、.gitignoreに対象3件とSQLite sidecar除外を確認。内容未読、履歴非改変、stageSources禁止条件不変。実秘密が過去に含まれた場合の対応は別途。
+- 詳細仕様4.16.13・計画に記録。Windows V02でNode33/33・Vitest36/36・6対象全4指標100%、skipなど0を検証。I1回帰・実Next境界6件は後続。P01は前提解消のみ、実staging/build/HTTP未実施、I1/I2-04既受入維持、I2全体/I3/I4/実DB移行/GC/公開未承認。HLDocS validator未実施。
