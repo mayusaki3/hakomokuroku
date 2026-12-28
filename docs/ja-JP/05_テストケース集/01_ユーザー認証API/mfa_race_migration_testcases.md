@@ -950,6 +950,48 @@ V04実境界をPASSと判定する。I1/I2-04/I2-05単体の既受入を維持�
 
 全段階で対象単体4指標100%、既存129単体・17隔離SQLite・I2-05共有33/障害注入3及びV04 6件、型検査、実build/trace・ログ非露出を維持する。OS/依存/fixture前提NGを期待REDとしない。Windows Temp不使用、`Backups/hakomokuroku/GC-R01-I2-06-<段階・検証番号>` 配下に一意root/temp/非機密証拠を記録。I1/I2-04/I2-05受入は既測範囲で維持。I2全体/I3/I4、MIG-005/006全体/007/008、実サービスDB移行・GC/公開は未承認。HLDocS validator未実施。本節は設計案のみ、詳細ケース追加・実装・HTTP実測は未着手。承認後、Aの詳細テスト設計から開始する。
 
+#### 4.16.18 GC-R01-I2-06-A 詳細テスト設計（2026-12-29）
+
+利用者承認により4.16.17のA→B→C→D→Eを確定する。Aは隔離HTTP実行基盤・S07/S08の安全/通常認証部分のみ。参照：develop 2fe3d664a0be6c285bc815b816315d512a066b02 のAPI login/totp 7.1〜7.7、schema、login/totp・session/device関連実装、I2-05 harness/listener/gate/build-isolation/log-guard/境界6ケース、snapshot runner・HTTP/witness/retry oracle。対象追加候補 `apps/web/tests/mfa-i2-http-foundation.mjs` と先行selftestは同commitに不存在。現行harnessはstartServer単体を提供するが、2process一体の所有管理、通常起動時のenv省略profile、生成済みCookie値の遡及scan、既存安全scenarioの接続は未実証。
+
+**Aの設計契約**
+
+- V04の `MFA_I2_PROOF_COMMIT` / `MFA_I2_PROOF_ROOT`、exact tracked source staging、単一adapter置換、lockfile固定、独立build、生成Client、所有marker/DB/非重複canonical rootをそのまま使用する。通常sourceの既存harnessをimportして新しい試験専用foundationから管理する。通常buildのDBはWなし、試験buildのDBだけに既存witness SQL（W）をsetup後に適用。両build間は別DB・別鍵・別owner/制御rootとし、試験側の独立2childだけが同じ試験source/BUILD_ID/DB/鍵/ownerを共有。親は独立DB接続でsnapshotを取得。prepareBuild/Prisma migrate deployは各build一度だけとし、二つ目のserver起動/再起動でDBを再作成・再migrationしない。通常artifactにfoundation/試験実装を含めない。既存V04を修正して合格させない。
+- 親の所有child handle（実PID、port、起動識別、終了Promise）を個別に管理し、portのみ・外部指定PIDを信用しない。試験child readinessと非機密statusはprivate IPC、通常childは自己の起動証拠・loopback port。起動失敗時は起動済み所有childを停止し、期限内にstream終了を確認する。別child/外部process・所有外pathに作用させない。通常の停止/再起動のみA、強制crashはC。接続拒否とchild close双方で停止を検証。既存mode 0/1・V04起動API互換を維持し、通常buildの専用固定起動profileとして制御env全省略、modeのみ省略、mode=1一式を区別する。任意env上書きやheaderだけでの認可は不可。
+- snapshot runnerの既存145 ID/名前/一覧を保持し、Aで扱う安全6ケースのみ新基盤を呼び出す明示的な試験経路を作る（例：`--foundation`、既存 `--scenario=` 名対応）。未接続の他ケースを旧起動経路へfallbackさせず、Aでは未対象として記録する。既存CLI/旧runnerに関する番号・過去証跡を削除しない。明示したA検証経路は所有root必須、通常起動または試験buildの無制御要求を使用する。B以降の受付後/最終clock/fault/reissue機構は追加しない。
+- fixtureはAPI7.4の合成Recovery Code R・未消費の別Code R2と無効X、別Challenge2件（順序試験で追加可）、g=7n、F=0、未lock、enrollment counter=2、古いlastLoginAt、初期Session/Device/Prefixなし、対照Userを使用。認証に実際に使用する値・hashはランダム合成し、実ユーザーの情報は使わない。期限を通常時計で十分先に設定し、expired等のclock試験はCとする。各case/profileに一意fixtureを作り、他caseの行を削除/再利用して合格させない。既存snapshot/checkState/HTTP契約oracleを再利用・必要なDevice/Prefix/関連外状態を追加観測（assert弱化不可）。
+- 共通期待E：X→400 auth_failed、Cookieなし、F=1、challenge/Code/Session/Device/Prefix/userの成功時更新なし。R→200 {ok:true}、F=0/lockなし、g=7n、Rのhashだけ消費、R側Challengeのみused、lastLoginAt更新、enrollment counter維持。AuthSession一件・未失効・30日（実時刻範囲で照合）、Cookieのsession値SHA-256とDB tokenHash一致。Device一件・Prefix一件・User/Device/Session関係とactivePrefix一致、Cookie credentialを現行の検証関数で照合。HTTP oracleのCookie2件・形式・Max-Age・Secure/HttpOnly/SameSite/Path/host-only条件を保持。別User・他Challenge・他build DBは不変。WありではXのcounter更新1件、Rのclaim/session insert/reset各1件・順序、Wなしではtable/triggerなしとDB差分を照合し確定順の証拠にしない。
+- 旧安全fixture（fault/clockファイル）は不活性確認のため所有dir内に合成配置するのみ。前後のファイルhash/一覧を比較し、無制御要求で新規ready/release・fixture消費・想定外ファイルが発生しないこと。403は専用listenerの認可済み不正contextに限る（旧malformed 500期待の対応を承認済み4.16.17に合わせる）。公開APIのHTTP契約は変更しない。
+- 捕捉stdout/stderrはchild・stream別、既知合成secret/Code/hash/鍵は既存scannerで検査する。事後に判明するCookie値・tokenHash・Device credential/hashも、起動から終了までのprivate memory captureに遡及照合する設計（候補上限はruntime 1stream/childあたり8 MiB、超過は検証失敗・所有child停止、無音の切捨て禁止）。生出力・Cookie・認証情報の保存/公開禁止。既知値のexact-byte照合に限定し、変換された値/未知値の非露出は証明しない。子process終了後safe summaryのみ保存しメモリ破棄。正常/例外ともcleanup。既知陽性/陰性、chunk分割、後登録値、child/stream境界の分離を単体で検証する。
+
+**番号付きA先行テスト（実HTTP/実基盤、13件。副IDのprefixは MFA-RACE-027-I2-）**
+
+| 副ID | fixture・操作 | 合格条件 |
+| --- | --- | --- |
+| S07-A01 | 選択commitから通常/試験の独立build・DBを生成、既存一覧を照合 | exact source・lockfile、V04と同じ実BUILD_ID/固定version/trace条件、migrate deploy、owner/DB/鍵分離、元repo不変、145 ID/名前一致、A対象の明示選択で他ケースを実行しない |
+| S08-A02 | 不正所有root/DB/marker・別buildの構成・偽handle等を、所有fixture内の負対照で試す | 外部path/任意PIDへ触れず拒否、子起動前または停止操作前に拒否、所有DB/制御dir/対照child不変、startup失敗時に起動済み所有childのみcleanup |
+| S08-A03 | 同一試験buildの独立child A/B、Wあり共有DB。AでX、BでR。新fixtureで役割反転 | 実child PID/port独立、相手の確定状態が次の要求へ反映、共通期待E/W一致、非認可制御なし、通常DB不変。順次要求であり競合の証明ではない |
+| S07-A04 | 通常build、制御env全省略（safety-normal）、Wなし | 共通期待E、制御file不変、W table/triggerなし、試験DB不変 |
+| S07-A05 | 通常build、mode省略・他制御envあり（safety-mode-absent）、Wなし | A04と同じ、mode省略で試験処理なし |
+| S07-A06 | 通常build、mode=1・正規合成secret等一式・制御headerと合成fixture、Wなし | A04と同じ、正規に見える制御要求でも無制御、通常artifact非混入 |
+| S08-A07 | 試験build mode=0、正規に見える制御要求 | 共通期待E/W一致、control file不変、capability残存0 |
+| S08-A08 | 試験build mode=1、wrong-secret（safety-wrong-secret） | A07と同じ |
+| S08-A09 | 試験build mode=1、missing-secret（safety-missing-secret） | A07と同じ |
+| S08-A10a | 試験build mode=1、正規secret・不正group（safety-malformed-group） | X/R各403 {ok:false,error:forbidden}、Cookieなし、DB/W/制御file完全不変、capability残存0 |
+| S08-A10b | 同上、不正request ID（safety-malformed-id） | A10aと同じ |
+| S08-A11 | 共有DBにR成功を確定、Aだけ停止、Bで状態確認/別ChallengeのR再使用、Aを再起動 | A close/非到達・B生存、再使用400/F=1/Code・session維持、再起動Aで別未使用ChallengeからR2成功（F=0、R2のみ追加消費、g不変、新たなSession/Device/Prefix各1件追加・最初の確定行保持）、DB再作成なし、所有handle更新、最終全child終了 |
+| S08-A12 | 全runtime stream終了後の非漏洩・所有cleanup・証拠確認 | 全child/streamの既知値/後登録値scan PASS、陽性対照で検出、safe summary、元repo/非対象DB不変、停止済みport非到達、bridge/capability残存なし |
+
+A04/A05はWなしの既存範囲、A08〜A10はWあり安全ケースに対応。A06/A07/A03/A11/A12は追加証拠であり既存145件に加算しない（A01も一覧/基盤確認）。Eで同じ既存6ケースの最終回帰を行う。AはRecovery Codeによる実認証の基盤確認に限り、TOTPの正常/優先/競合、受付後待機、並行競合、fault/reissue、実upgrade保持認証は後続に残す。
+
+**先行単体・受入順序**
+
+- 新規/変更する単体責務をU01〜U05（prefix `MFA-RACE-027-I2-A-`）に割り当てる。U01：固定構成・CLI profile選択（mode省略含む、他build/任意env/未知選択拒否）。U02：所有handle登録・異なるchild・終了済み/偽handle拒否・再起動登録・所有childだけのstartup失敗cleanup。U03：既知値検知/陰性/chunk分割・後登録値遡及scan・stream/child分離・上限超過/異常入力・safe summary。U04：共有DB/通常DB分離とfixture/W有無の検証、一覧ID/選択拒否。U05：HTTP/状態・Cookie/Device/Prefix oracleの正常と不正response/state負対照。各分岐の副ケースをコード作成時に番号付きで展開し、全対象Statements/Branches/Functions/Lines 100%、既存テスト/assertを維持する。外部process動作の合格は実HTTPで別に測定する。
+- A-V01：selftestと単体コードを先行作成。実HTTP13件のREDは新規foundationの選択commit/checkout双方に不存在（TARGET_NOT_IMPLEMENTED）の場合に限定し、前提検査・構文・既存V04/helper読み込みは成立すること。実装済み部分の既存合格は維持。実fixture不備・build/OSエラーや意図しないassert failureはRED不成立。単体の具体的な期待RED件数・IDは先行コード作成時に固定する。A-V02：基盤実装後、単体GREEN・対象4指標100%（既存33/36及び129単体/17隔離SQLiteの回帰を維持）、型検査。A-V03：両実build・V04既存6/6再実測、A実基盤13/13（1反復）、exit 0、fail/cancel/skip/todo 0、既存安全6対応・非漏洩証拠。実測がすべて成立するまでA受入不可。既存6件と追加13件は別集計（同一caseの再測定を重複合算しない）。
+- Windows実測時は共通Backups/hakomokuroku/GC-R01-I2-06-A-Vxxの一意root/temp（TEMP/TMP/TMPDIR）を指定・復元。対象commit・各build/DB/W・fixture版・child別非機密証拠・ケースID/反復/終了コードを記録。異常の場合は所有資材を保全し、元repo・サービスDBは変更しない。
+
+本節はA詳細テスト設計。先行テストコード、RED、実装、GREEN、HLDocS validatorは未実施。I1/I2-04/I2-05の既受入は維持、B〜E、I2全体/I3/I4・実サービスDB移行/GC/公開は未承認。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
