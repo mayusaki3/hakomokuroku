@@ -89,7 +89,7 @@ function secretMatches(supplied, expected) {
 
 /** Create the isolated request gate; mode disabled never creates control state.
  * @param {object} cfg Owned runner paths, mode, secret, owner ID and optional clock.
- * @returns {Promise<object>} authorize/consume/discard/close for the test listener.
+ * @returns {Promise<object>} authorize/consume/discard/size/close for the test listener.
  */
 export async function createRequestGate(cfg) {
   const enabled = cfg.mode === '1' && typeof cfg.secret === 'string' && /^[a-f0-9]{64}$/.test(cfg.secret);
@@ -129,6 +129,8 @@ export async function createRequestGate(cfg) {
     },
     consume(token, context) { return !closed && registry.consume(token, context); },
     discard(token) { registry.discard(token); },
+    // Private listener status: count only, never expose capabilities.
+    size() { return registry.size(); },
     close() { closed = true; registry.clear(); },
   };
 }

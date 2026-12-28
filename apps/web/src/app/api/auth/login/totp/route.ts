@@ -6,6 +6,7 @@ import { NextResponse } from 'next/server';
 import { authenticator } from 'otplib';
 import { prisma } from '@/server/prisma';
 import { decryptStr } from '@/server/crypto';
+import { getMfaTestControl } from '@/server/mfa-i2-control';
 import { finalCandidate, nextFailure, type Candidate } from '@/server/mfa-login-policy';
 import { mfaWriteTransaction } from '@/server/mfa-write-transaction';
 import { SESSION_COOKIE, sessionCookieOptions, sessionTokenHash, revokeSession } from '@/server/auth';
@@ -51,6 +52,8 @@ export async function POST(req: Request) {
   const challengeId = input.challengeId;
 
   try {
+    // The ordinary adapter is inert; only isolated builds may wait before admission.
+    await getMfaTestControl(req);
     // The committed read is the admission point. Release the transaction before credential checking.
     const admitted = await prisma.$transaction(tx => guardedState(tx, challengeId, new Date()));
     if (admitted.status !== 200) return reject(admitted.status);

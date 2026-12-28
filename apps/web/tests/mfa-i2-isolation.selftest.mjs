@@ -11,6 +11,7 @@ import { registerIsolationTests } from './mfa-i2-isolation-cases.mjs';
 const targets = {
   build: './mfa-i2-build-isolation.mjs',
   normal: '../src/server/mfa-i2-control.ts',
+  instrumented: './mfa-i2-control.instrumented.ts',
   gate: './mfa-i2-control-gate.mjs',
   files: './mfa-i2-control-files.mjs',
   logs: './mfa-i2-log-guard.mjs',

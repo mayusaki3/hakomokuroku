@@ -1697,3 +1697,10 @@ URLは格納しない。
 - 利用者OK。develop 7754452の詳細仕様4.16.10/試験計画/既存staging/gate/files/log/route/package参照。mfa-i2-next-boundary.selftest.mjsに6 Rケースを登録。対象harnessが選択commit及びcheckout両方で不存在の場合のみ期待RED。GREENは同一staged source内harness import・独立所有DB/実build実体/real HTTP/ready-release/DB論理指紋・非機密status/cleanup・ログscannerをrunnerが検証する。詳細仕様4.16.11と試験計画追記。
 - ローカルNode 24.24.0構文PASS。合成repo 6/6 TARGET_NOT_IMPLEMENTED、skip 0、終了1。負対照の未追跡harness/不正重複root/staged内部依存欠損は終了1・TARGET_NOT_IMPLEMENTED 0件。実repo Windows I2-05-V01で6件期待RED・終了1・skip 0を確認してからharness/template/bridge/listener/hookを実装。実build/HTTP未実施、通常route/既存試験/依存設定不変。
 - I1/I2-04（31/34・全4指標100%）受入維持。I2実HTTP/145ケース、I3/I4、実DB移行・GC/公開未承認。HLDocS validator未実施。
+
+
+### 21.68 GC-R01-I2-05-V01 Windows RED成立・実境界初回実装・staging前提NG（2026-12-29）
+
+- 利用者Windows checkout e6cd2b0：6/6 TARGET_NOT_IMPLEMENTED、fail6/cancel/skip/todo0、終了1、expected RED PASS。最新6 Rケース不変。試験template/専用Next listener/owned dependency-Prisma migrate deploy-build-child harness、login/totp受付前adapter awaitを実装。通常adapter不変、判定/DB更新/SQL/lockfile不変。同一process Symbol bridge・実socket gate・registry消費・有限ready/release、private IPC、専用root/env、captured scanner。詳細仕様4.16.12・計画更新。
+- S03-g/h単体先行ローカルRED 2/2、実装後限定GREEN 2/2。共有Node33中31 PASS、既存S03-P/aのみuv_interface_addresses環境制限FAIL、skip0。mjs構文PASS、非staged harness直接起動拒否PASS。Windows33/36、6対象全4指標100%及びI1回帰、TypeScript/実Next build/HTTP未実施。
+- 実commit Git tree metadata（475 blobs）に追跡済み .env、apps/web/.env、prisma/dev.db の3禁止入力を確認。内容未読、除外/削除なし。既定stageSourcesは安全側拒否するため実repo GREEN前提NG。利用者の方針決定待ち（A推奨：Backups保全・追跡解除とignore、履歴非改変。B：明示的設計変更で除外）。実build/HTTP起動なし。I1/I2-04の既受入維持、I2実HTTP/145ケース、I3/I4、実DB移行/GC/公開未承認。HLDocS validator未実施。

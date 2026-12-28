@@ -540,6 +540,58 @@ export function registerIsolationTests(test, load) {
     assert.equal(registry.size(), 0);
   });
 
+  test(prefix + 'S03-g: private gate capability count follows issue consume discard and close', async () => withRoot(async root => {
+    const cfg = await gateFixture(root);
+    const { createRequestGate } = await load('gate');
+    const gate = await createRequestGate(cfg);
+    const context = { method: 'POST', route: '/api/auth/login/totp', group: 'g', requestId: 'req-a' };
+    try {
+      assert.equal(gate.size(), 0);
+      const req = input(cfg);
+      assert.equal((await gate.authorize(req)).kind, 'control');
+      assert.equal(gate.size(), 1);
+      assert.equal(gate.consume(req.headers[INTERNAL], context), true);
+      assert.equal(gate.size(), 0);
+      const next = input(cfg);
+      assert.equal((await gate.authorize(next)).kind, 'control');
+      assert.equal(gate.size(), 1);
+      gate.discard(next.headers[INTERNAL]);
+      assert.equal(gate.size(), 0);
+      assert.equal((await gate.authorize(input(cfg))).kind, 'control');
+      assert.equal(gate.size(), 1);
+    } finally { gate.close(); }
+    assert.equal(gate.size(), 0);
+  }));
+
+  test(prefix + 'S03-h: instrumented adapter requires bridge token and exact request context', async () => {
+    const { getMfaTestControl } = await load('instrumented');
+    const key = Symbol.for('MFA_I2_INSTRUMENTED_ONLY');
+    assert.ok(!Object.hasOwn(globalThis, key), 'Unexpected existing test bridge');
+    const route = 'http://localhost/api/auth/login/totp';
+    const headers = { [INTERNAL]: 'synthetic-capability', 'x-mfa-race-test-group': 'g',
+      'x-mfa-race-test-request-id': 'a' };
+    let calls = [];
+    try {
+      assert.equal(await getMfaTestControl(new Request(route, { method: 'POST', headers })), null);
+      globalThis[key] = {};
+      assert.equal(await getMfaTestControl(new Request(route, { method: 'POST', headers })), null);
+      globalThis[key] = { waitBeforeAdmission: async (token, context) => { calls.push({ token, context }); } };
+      assert.equal(await getMfaTestControl(new Request(route, { method: 'POST' })), null);
+      assert.equal(await getMfaTestControl(new Request(route + '?q=1', { method: 'POST', headers })), null);
+      assert.equal(calls.length, 0);
+      assert.equal(await getMfaTestControl(new Request(route, { method: 'POST', headers })), null);
+      assert.deepEqual(calls, [{ token: 'synthetic-capability', context: {
+        method: 'POST', route: '/api/auth/login/totp', group: 'g', requestId: 'a',
+      } }]);
+      await getMfaTestControl(new Request(route, { method: 'POST', headers: { [INTERNAL]: 'synthetic-capability' } }));
+      assert.equal(calls.length, 2);
+      assert.deepEqual(calls[1].context, { method: 'POST', route: '/api/auth/login/totp', group: '', requestId: '' });
+      const fault = new Error('synthetic barrier error');
+      globalThis[key] = { waitBeforeAdmission: async () => { throw fault; } };
+      await assert.rejects(() => getMfaTestControl(new Request(route, { method: 'POST', headers })), e => e === fault);
+    } finally { delete globalThis[key]; }
+  });
+
   test(prefix + 'S04-c: owned paths and valid-format marker mismatch rejected', async () => withRoot(async root => {
     const owned = join(root, 'owned'); await mkdir(owned);
     const cfg = await gateFixture(owned);

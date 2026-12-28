@@ -881,6 +881,14 @@ MFA-RACE-027-I2-S03-f：固定時計で登録済みtokenに対しnull context、
 
 ローカルNode 24.24.0構文PASS、合成Git repoで6/6期待RED、skip 0、終了1。負対照で未追跡harness・repoと重なるroot・staged harness内部依存欠損がいずれも終了1かつTARGET_NOT_IMPLEMENTED 0件と確認。実repo Windows I2-05-V01で6件全て同一target不存在、skip 0、終了1を確認するまで実装しない。ハーネス/template/bridge/listener/hook未作成、実build/HTTP未実測。I2-04の31/34及び4指標100%受入は維持。
 
+#### 4.16.12 I2-05-V01 Windows RED成立・境界初回実装と実repo前提NG
+
+利用者Windows checkout e6cd2b0a889b20e43d10e71ca7e131f65ccb9931：6件全てTARGET_NOT_IMPLEMENTED、fail 6/cancel/skip/todo 0、終了1、I2-05 expected RED: PASS。先行RED成立。既存6 Rケースのassertは不変。
+
+- 試験用template `mfa-i2-control.instrumented.ts`、専用実Next listener `mfa-i2-test-server.mjs`、所有stage/依存/Prisma migrate deploy/build/子process `mfa-i2-next-harness.mjs` を追加。login/totpにJSON妥当性確認後・受付read前のawait adapter呼出のみ追加。通常adapterは既存nullのまま。試験側は同一process限定Symbol bridge、実socket gate、一回capabilityと文脈を検証して既存有限ready/releaseに接続。bridge不存在/未登録tokenは制御なし、header単独fallbackなし。認証判定/DB更新/SQL/lockfile不変。標準next startと専用listenerのloopback起動・非公開IPC status/cleanupを分離。依存導入は独立node_modules、共有するのは同一proof root内pnpm content storeのみ（copy importを指定）。環境は限定platform変数＋所有DB/合成値、TEMP等を所有rootに固定。生child出力は非公開scanner、phaseラベルのみ表示。
+- 追加単体 MFA-RACE-027-I2-S03-g（gateの実registry count：issue/consume/discard/closeの状態変化）およびS03-h（試験adapter：bridgeなし/不正、tokenなし、query付き、正規context、欠落context、障害伝播）を先行追加しローカル期待RED 2/2後に実装、限定GREEN 2/2。共有Node 33件中31 PASS、既存S03-P/aのみ環境のuv_interface_addresses制限FAIL、skip 0。I2-04の既存31件assertを保持。新単体対象templateを含む6対象のIstanbul全4指標100%、Node 33/33・Vitest 36/36、I1 regressionはWindows再検証必須。新規実build/listener/harnessは実HTTP6件で統合検証、現状mjs構文のみPASS、TypeScript実build未実施。実Next bridge成立は未実証。
+- GitHubの実commit e6cd2b0のtree metadataのみを確認（475 regular blobs）。追跡中の `.env`、`apps/web/.env`、`prisma/dev.db` は既存stageSourcesの禁止入力に該当。内容を読まず、追跡解除/削除/除外も行っていない。このまま実repo stagingは前提NGとなる。利用者判断待ち：A（推奨）はローカルの実ファイル/DBをBackupsへ保全、追跡のみ解除・ignore登録、履歴非改変、過去に実秘密を含んだ場合は別途管理者対応。Bは実repoの追跡状態を維持して明示的な除外を設計変更（未承認）。いずれも既存禁止条件を無断緩和しない。現状通常/試験build/HTTP未実施、GREEN実測は前提解消後。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
