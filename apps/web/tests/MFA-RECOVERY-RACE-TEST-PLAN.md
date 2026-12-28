@@ -405,3 +405,8 @@ User approved the 15-case design. Added 12 shared cases to mfa-i2-isolation-case
 ### I2-04-V05 final ownership branch coverage (2026-12-29)
 
 Windows V04 at 17ee5bf: Node 29/29, Vitest 32/32, all 3 fault cases pass. Five-target aggregate Stmts 99.66/Branch 99.61/Funcs 100/Lines 100; gate alone 98.91/98.73/100/100, remaining line 75, likely nullish configured ownerId fallback (V04 LCOV branch ID not supplied). Detailed specification §4.16.7 and shared S04-e added: omitted/undefined/null owner ID and null/missing-ID marker rejected, DB/control unchanged, restored valid owner positive control with one-use capability. Local syntax and focused Node test 1/1 PASS; full Windows V05 Node 30/30, Vitest 33/33, skip 0, each of five targets 100% in all four metrics pending. Existing code/tests unchanged apart from added case. Actual Next build/HTTP remain gated.
+
+
+### I2-04-V06 registered capability malformed context (2026-12-29)
+
+Windows V05 at 7788012: Node 30/30, Vitest 33/33, each target Branches/Functions/Lines 100%; aggregate Statements 99.66%, gate 98.91% only. No uncovered line shown. Existing consume calls inspected: malformed context with a registered token never exercised the same-line catch at gate line 50. Candidate not verified by statementMap; detailed §4.16.8 and S03-f add null/invalid method/route/group/request ID with live registered token, rejection without throw/consumption and valid one-use positive control. Local syntax/focused Node 1/1 PASS; full Windows V06 31/31 Node, 34/34 Vitest, zero skips/all five targets 100% each pending. Preserve JSON coverage output for exact residual statementMap if needed. Existing tests and implementation unchanged. Actual Next build/HTTP and release remain gated.
