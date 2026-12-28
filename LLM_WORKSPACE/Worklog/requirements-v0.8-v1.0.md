@@ -1662,3 +1662,10 @@ URLは格納しない。
 - 利用者V02 lcov.info抽出ログを受領。対象5ファイル、未到達branch 32（16/5/10/1）、line 13（6/1/6/0）、function 1（gate discard）。現行build/files/gate/logと共有17ケースを参照し、詳細仕様4.16.5に未到達箇所と期待動作を対応付けた追加15ケースを定義、試験計画も更新。
 - 実fixtureによる12件を共有Node/Vitestに追加する設計。3件（S01-g/h、S05-f）はOS依存障害を再現する標準FS境界限定のVitest障害注入を想定。対象操作発生・副作用/cleanup・mock解除を検証する。既存17ケース/実装への変更、skip/coverage除外なし。予定Node 29件、Vitest 32件、対象5ファイル全4指標100%必須。
 - 追加テスト設計のみ、コード・再計測未実施。I1受入/I2機能GREEN維持、I2 coverage/実Next build/HTTP、I3/I4、実DB移行/GC/公開未承認。HLDocS validator未実施。
+
+
+### 21.63 GC-R01-I2-04-V04 追加15テスト実装・再測定待ち（2026-12-28）
+
+- 利用者OK。develop 95bfeebの詳細仕様4.16.5/計画/共有ケースおよび5対象を参照。共有12件追加と3件の標準FS限定障害注入を別spec化。既存17件のassert、5対象実装、依存/共通設定不変。詳細仕様4.16.6と試験計画追記。
+- ローカルNode 24.24.0でmjs構文PASS、共有29件中27 PASS（追加12/12）、2 FAILは既存S03-P/aのuv_interface_addresses OS制限、skip 0。Vitest依存なしにつき障害注入3件とIstanbul実測未実施。
+- Windows V04はNode 29/29、Vitest isolation/fault両spec 32/32、skip 0、5対象全4指標100%必須。V02の限定CLI scopeを維持しBackups専用rootにTEMP/TMP/log/coverage。I1受入維持、I2機能GREEN維持、coverage/実Next build/HTTP、I3/I4、実DB移行・GC/公開未承認。HLDocS validator未実施。
