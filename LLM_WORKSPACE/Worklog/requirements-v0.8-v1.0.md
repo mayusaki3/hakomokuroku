@@ -1690,3 +1690,10 @@ URLは格納しない。
 - 利用者Windows checkout a38c4f70c6b62c174c2524c8b73b04505cf433c5：Node 31/31 PASS（fail/cancel/skip/todo 0）、Vitest 2ファイル34/34 PASS（障害注入3件含む）。Istanbul対象5ファイル各および全体Stmts/Branch/Funcs/Lines 100%。S03-fで最後のstatement不足解消。I2-04単体受入PASS。既知警告は失敗ではない。実build/HTTP/配布・I2全体は未受入。
 - 現行package/lockfile指定(pnpm 9.15.9)、Next 14.2.5、next.config.mjs/tsconfig、実login/totp/reissue route、Prisma/crypto、既存staging/oracle/gateを参照。詳細仕様4.16.10・試験計画にI2-05先行6ケース（S01-R1/S02-R1/S07-R1/S08-R1–R3）設計。既決A案の同一commit独立build/DB・標準next start vs 専用listenerを維持。試験限定global bridgeで実peerからの一回capabilityを実Next routeへ接続する候補（module境界成立は未実証）、受付前ready/release、通常404/DB不変/機密非露出。通常adapter無制御、外部headerのみfallbackなし。次はテストコード/REDから、実装はその後。
 - 設計と受入記録のみ、コード・build/HTTP未実施、HLDocS validator未実施。I1/I2-04受入維持、I2の実HTTP全体/145ケース、I3/I4、実DB移行・GC/公開未承認。
+
+
+### 21.67 GC-R01-I2-05 テストコード先行・Windows RED待ち（2026-12-29）
+
+- 利用者OK。develop 7754452の詳細仕様4.16.10/試験計画/既存staging/gate/files/log/route/package参照。mfa-i2-next-boundary.selftest.mjsに6 Rケースを登録。対象harnessが選択commit及びcheckout両方で不存在の場合のみ期待RED。GREENは同一staged source内harness import・独立所有DB/実build実体/real HTTP/ready-release/DB論理指紋・非機密status/cleanup・ログscannerをrunnerが検証する。詳細仕様4.16.11と試験計画追記。
+- ローカルNode 24.24.0構文PASS。合成repo 6/6 TARGET_NOT_IMPLEMENTED、skip 0、終了1。負対照の未追跡harness/不正重複root/staged内部依存欠損は終了1・TARGET_NOT_IMPLEMENTED 0件。実repo Windows I2-05-V01で6件期待RED・終了1・skip 0を確認してからharness/template/bridge/listener/hookを実装。実build/HTTP未実施、通常route/既存試験/依存設定不変。
+- I1/I2-04（31/34・全4指標100%）受入維持。I2実HTTP/145ケース、I3/I4、実DB移行・GC/公開未承認。HLDocS validator未実施。
