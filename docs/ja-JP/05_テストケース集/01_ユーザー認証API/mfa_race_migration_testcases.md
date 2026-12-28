@@ -901,6 +901,12 @@ Windows checkout 1d3a29327d3155c8071769e897f1dbef8b1f6b61、Node 33/33（fail/ca
 
 次工程V03はI1-V12の9 suites 129件、指定7ファイル全4指標100%、既存run-mfa-api-sqlite.mjsの所有隔離DB 17件（1反復）、Web tsconfig全体の型検査終了0を要求。通常login/totpの受付前adapter追加に対する回帰確認。I1-V12受入commitから対象コードの変更はlogin/totp routeのみ（ルートprisma/dev.dbはP01で追跡解除、migration SQL/schema/runner不変）。既受入migrationと合成probeは維持し、次のI2実Next両build/HTTP6件は別ゲート。実サービスDBを使用しない。I2全体/実DB移行/GC/公開未承認。
 
+#### 4.16.15 I2-05-V03 I1回帰PASS・V04実Next境界GREEN
+
+利用者Windows checkout 7a7cf1404208ce25745c5de041ac7a81d482e415：V03-01 9 suites 129/129及び指定7対象・全4指標100%、V03-02 Backups/GC-R01-I2-05-V03/temp所有DB 1反復17/17（5並行失敗400×4/429×1、count5、Recovery消費400/200、P2002非retry、P1008開始前calls0、P2028開始後calls1、実P1008 retry attempts2/operation1）、V03-03 tsc --noEmit --incremental false エラー出力なし・最終完了表示（終了コード判定通過）。V03回帰PASS。既知の警告・意図的例外stderrはテスト失敗ではない。
+
+V04は現行mfa-i2-next-boundary.selftest.mjsの既定6件を同一HEAD指定の独立Backups rootで実行。MFA_I2_PROOF_COMMITに正確なHEAD、MFA_I2_PROOF_ROOTに実repoと非重複の絶対正規パス、TEMP/TMP/TMPDIRもBackups配下。通常／試験各独立source・node_modules・所有SQLite（Prisma migrate deploy）・実Next 14.2.5 build、pnpm 9.15.9 frozen install。S01-R1/S02-R1/S07-R1/S08-R1–R3全6件PASS、fail/cancel/skip/todo 0、終了0を要求。意図的timeout含む、実socket/ready/release/DB論理fingerprint・artifact/trace・既知合成値ログscanner・child cleanupを既存runnerで確認。実repo・実サービスDB/env不使用（ソース証跡のみ元repoを参照）。証拠ディレクトリ保持、機密や生child出力は公開しない。実行前段階で未測定。I2全体/145ケース/I3/I4/実DB移行/GC/公開未承認。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

@@ -1718,3 +1718,10 @@ URLは格納しない。
 - 利用者Windows checkout 1d3a29327d3155c8071769e897f1dbef8b1f6b61：Node 33/33（fail/cancel/skip/todo 0）、Vitest 2 suites 36/36（33＋障害注入3）、対象6ファイル及び全体Stmts/Branch/Funcs/Lines 100%。V02単体GREEN受入PASS。既知警告は失敗ではない。
 - I1-V12受入commit ee418ceとの差分確認：対象認証/単体/SQLite runner/schema/SQLの変更はlogin/totp routeのみ（P01のルート既存DB追跡解除は別）。V03で9 suites 129/129・7対象100%・隔離SQLite17/17（1反復）・Web全体tsc --noEmit --incremental false 終了0を要求。既受入migration/合成probeを維持。詳細仕様4.16.14・計画更新。
 - V03実測・実Next両build/HTTP6件未実施。I2全体/I3/I4/実DB移行/GC/公開未承認。HLDocS validator未実施。
+
+
+### 21.71 GC-R01-I2-05-V03 Windows I1回帰PASS・V04実Next境界GREEN（2026-12-29）
+
+- 利用者添付Windowsログ、checkout 7a7cf1404208ce25745c5de041ac7a81d482e415：9 suites 129/129・7対象全4指標100%（全計測100%）、所有隔離SQLite 17/17（1反復）。並行400×4/429×1、count5、Recovery 400/200、P2002非retry、P1008前calls0、P2028後calls1、実P1008 retry attempts2/operation1を再確認。tscエラー出力なし、最終V03 commands completed.（終了コード判定通過）。V03回帰PASS。
+- V04既存6 Rケース不変、実HEAD指定・独立Backups root/tempで通常/試験両実Next 14.2.5 build・pnpm 9.15.9 frozen install・所有DB migrate deploy・実loopback HTTP/非漏洩/cleanup。6/6・fail/cancel/skip/todo0・終了0必須。詳細仕様4.16.15・計画更新。証拠root保持、実行前で未測定。
+- 既受入I1/I2-04/I2-05単体維持。I2全体/145ケース/I3/I4/実DB移行/GC/公開未承認。HLDocS validator未実施。
