@@ -831,6 +831,12 @@ V02のWindows LCOV（実装ceb8a34、17/17 PASS）にて全5対象を計測し�
 
 目標実行数：共有Node 29件（既存17＋追加12）、Vitest 32件（共有29＋障害注入3）。全件PASS、skip 0、5対象それぞれ4指標100%を実測する。不足枝が残ればLCOVで追跡する。実build/HTTPの合格とは区別する。現時点は追加テスト設計で、コード・実測未実施。
 
+#### 4.16.6 I2-04-V04 追加テストコード・Windows再測定
+
+利用者の承認により4.16.5の15件を実装した。共有 `mfa-i2-isolation-cases.mjs` は既存17のassertを保持し、12件を追加（Node/Vitest各29共有）。`mfa-i2-isolation-fault.spec.mjs` にS01-g/h、S05-fを分離し、標準FSの指定pathだけにEIO、special entry、EACCESを注入して実処理の拒否/cleanupと注入回数を検証する。他パスは実FSに委譲し、各テスト後にmockを復元する。
+
+ローカルNode 24.24.0構文チェックPASS、共有29件中27 PASS・2 FAIL（既存S03-P/aのみnetworkInterfacesのuv_interface_addresses環境制限）、追加12/12 PASS、skip 0。Vitest/Istanbul依存なしのため障害注入3件、Windows全32件とcoverage実測は未実施。WindowsではBackups/hakomokuroku/GC-R01-I2-04-V04にTEMP/TMP、ログ、coverageを保存し、Node共有29/29、Vitestはisolation.spec.mjsとisolation-fault.spec.mjsを同時に指定して32/32、skip 0、対象5ファイル全4指標100%を要求する。V02と同じ限定coverage.include、coverage.exclude、coverage.all=trueを使用。未到達が残る場合はLCOVにより追加ケースを検討する。既存実装・閾値・通常route変更なし、I2実build/HTTPと公開gateは未成立。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
