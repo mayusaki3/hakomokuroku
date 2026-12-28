@@ -873,6 +873,14 @@ MFA-RACE-027-I2-S03-f：固定時計で登録済みtokenに対しnull context、
 
 設計段階。次は先行テストrunnerを番号付きで作成してRED（必要実装の不在を明確に分類）を確認し、それからtemplate/bridge/listener/hookを実装する。新規単体対象も4指標100%、既存I2-04 31/34とI1回帰を維持。上記はS07/S08全体を置換せず、成立後に残りの実HTTP制御・既存145シナリオへ進む。実build/HTTP未実測・I2全体未受入。
 
+#### 4.16.11 I2-05 テスト先行・RED実測
+
+利用者OKにより `apps/web/tests/mfa-i2-next-boundary.selftest.mjs` を作成。4.16.10の6ケースをNode test登録。明示したcheckout HEAD/40桁commit、repoと重ならない正規絶対Backups root、Git/指定3ソースおよびtracked statusの証跡を事前検証する。選択commitとcheckoutの両方で `mfa-i2-next-harness.mjs` が不存在の場合だけ各ケースをTARGET_NOT_IMPLEMENTEDと分類し、欠損依存・未追跡target・前提失敗を同一分類にしない。GREENでは既存stageSources/verifyStagedSourcesで実commitから2sourceを生成し、通常側staged source内からharnessをimportして同一commitを使用する。
+
+次工程harness契約はprepareBuild(config, observeを含む)の所有DB/依存/Prisma/実build・版証跡、startServer(config, mode, observeを含む)の実childとport/stop、および試験版限定の非公開status/cleanup証跡。runner自体がBUILD_ID/Next実package版/artifact、所有SQLiteの全table論理fingerprint、実loopback HTTP応答、ready/releaseの実ファイル、timeout、既知合成値のstream別scanner、停止後port到達不能をassertする。statusはactiveCapabilities件数のみ、停止結果はexited/activeCapabilities/bridgePresent等の非機密値。通常404、明示拒否403 forbidden、意図的barrier timeout 500 internal_errorは全てcookie無し。外部から受け取ったbody/生出力/secretは表示せず、予期しないファイル名も生表示しない。実repo全ファイル/実サービスDBの内容をsnapshotするのではなく、隔離staging/指定ソースとtracked statusの比較に限定する。実生成tokenの未知値を含む全漏洩不存在の証明は別途必要。
+
+ローカルNode 24.24.0構文PASS、合成Git repoで6/6期待RED、skip 0、終了1。負対照で未追跡harness・repoと重なるroot・staged harness内部依存欠損がいずれも終了1かつTARGET_NOT_IMPLEMENTED 0件と確認。実repo Windows I2-05-V01で6件全て同一target不存在、skip 0、終了1を確認するまで実装しない。ハーネス/template/bridge/listener/hook未作成、実build/HTTP未実測。I2-04の31/34及び4指標100%受入は維持。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
