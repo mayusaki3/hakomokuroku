@@ -1654,3 +1654,11 @@ URLは格納しない。
 - 利用者Windows Vitest 2.1.9/Istanbulログ：17/17 PASS、対象5ファイルすべて計測。全体 Statements 88.77%、Branches 87.83%、Functions 97.87%、Lines 94.11%。通常adapterは全4指標100%。
 - build-isolation 86.25/85.71/100/93.54、control-files 92.98/90.38/100/97.50、control-gate 88.04/87.34/95/91.78、log-guard 95.45/95/100/100（順序はStmts/Branch/Funcs/Lines）。カバレッジgate未達。表の行番号は一部省略されるためV02のlcov.infoから未到達DA/BRDA/FNDAを抽出し、現行5対象コード・既存ケースと照合して番号付き追加ケースを設計する。既存テスト・実装・閾値の変更なし。
 - I2-04機能GREENを維持。カバレッジ100%確認、実Next build/HTTP、I2受入、I3/I4、実DB移行・GC/公開は未完了・未承認。
+
+
+
+### 21.62 GC-R01-I2-04-V03 LCOV分析・追加テスト設計（2026-12-28）
+
+- 利用者V02 lcov.info抽出ログを受領。対象5ファイル、未到達branch 32（16/5/10/1）、line 13（6/1/6/0）、function 1（gate discard）。現行build/files/gate/logと共有17ケースを参照し、詳細仕様4.16.5に未到達箇所と期待動作を対応付けた追加15ケースを定義、試験計画も更新。
+- 実fixtureによる12件を共有Node/Vitestに追加する設計。3件（S01-g/h、S05-f）はOS依存障害を再現する標準FS境界限定のVitest障害注入を想定。対象操作発生・副作用/cleanup・mock解除を検証する。既存17ケース/実装への変更、skip/coverage除外なし。予定Node 29件、Vitest 32件、対象5ファイル全4指標100%必須。
+- 追加テスト設計のみ、コード・再計測未実施。I1受入/I2機能GREEN維持、I2 coverage/実Next build/HTTP、I3/I4、実DB移行/GC/公開未承認。HLDocS validator未実施。
