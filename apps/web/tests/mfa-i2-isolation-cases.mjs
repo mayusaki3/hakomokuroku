@@ -558,6 +558,44 @@ export function registerIsolationTests(test, load) {
     } finally { gate.close(); }
   }));
 
+  test(prefix + 'S04-e: missing owner identity and null marker fail closed', async () => withRoot(async root => {
+    const cfg = await gateFixture(root);
+    const { createRequestGate } = await load('gate');
+    const marker = join(root, OWNER);
+    const original = await readFile(marker, 'utf8');
+    const db = join(root, 'isolated.db');
+    const beforeDb = await readFile(db);
+
+    // Nullish configuration must not be accepted even with a valid marker.
+    const { ownerId: omitted, ...withoutOwner } = cfg;
+    void omitted;
+    for (const candidate of [withoutOwner, { ...cfg, ownerId: undefined }, { ...cfg, ownerId: null }]) {
+      await assert.rejects(() => createRequestGate(candidate), /I2 owner mismatch/);
+      assert.equal(await readFile(marker, 'utf8'), original);
+    }
+    // Malformed ownership metadata is rejected independently of configuration.
+    for (const value of [null, { database: 'isolated.db', control: 'barriers' }]) {
+      await writeFile(marker, JSON.stringify(value));
+      await assert.rejects(() => createRequestGate(cfg), /I2 owner mismatch/);
+    }
+    await writeFile(marker, original);
+    assert.deepEqual(await readFile(db), beforeDb);
+    assert.deepEqual(await readdir(join(cfg.controlDir, 'g')), []);
+
+    // Positive control: restored metadata permits only a single valid capability.
+    const gate = await createRequestGate(cfg);
+    try {
+      const req = input(cfg);
+      assert.equal((await gate.authorize(req)).kind, 'control');
+      const context = { method: 'POST', route: '/api/auth/login/totp', group: 'g', requestId: 'req-a' };
+      assert.ok(typeof req.headers[INTERNAL] === 'string');
+      assert.equal(gate.consume(req.headers[INTERNAL], context), true);
+      assert.equal(gate.consume(req.headers[INTERNAL], context), false);
+      assert.deepEqual(await readFile(db), beforeDb);
+      assert.deepEqual(await readdir(join(cfg.controlDir, 'g')), []);
+    } finally { gate.close(); }
+  }));
+
   test(prefix + 'S05-d: absent, oversized and unsafe fixed fixture files', async () => withRoot(async root => {
     const cfg = await gateFixture(root);
     const { readControlFixture } = await load('files');
