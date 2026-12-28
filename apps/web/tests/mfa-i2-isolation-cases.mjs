@@ -522,6 +522,24 @@ export function registerIsolationTests(test, load) {
     } finally { gate.close(); }
   }));
 
+  test(prefix + 'S03-f: registered capability rejects malformed context without consumption', async () => {
+    const { createCapabilityRegistry } = await load('gate');
+    const registry = createCapabilityRegistry({ ttlMs: 100, now: () => 0 });
+    const context = { method: 'POST', route: '/api/auth/login/totp', group: 'g', requestId: 'a' };
+    const token = registry.issue(context);
+    // A live registered token reaches context validation; malformed context
+    // must fail closed without throwing or changing the registration.
+    for (const invalid of [null, { ...context, method: 'GET' },
+      { ...context, route: '/api/auth/login' }, { ...context, group: '../bad' },
+      { ...context, requestId: '../bad' }]) {
+      assert.equal(registry.consume(token, invalid), false);
+      assert.equal(registry.size(), 1);
+    }
+    assert.equal(registry.consume(token, context), true);
+    assert.equal(registry.consume(token, context), false);
+    assert.equal(registry.size(), 0);
+  });
+
   test(prefix + 'S04-c: owned paths and valid-format marker mismatch rejected', async () => withRoot(async root => {
     const owned = join(root, 'owned'); await mkdir(owned);
     const cfg = await gateFixture(owned);
