@@ -1669,3 +1669,10 @@ URLは格納しない。
 - 利用者OK。develop 95bfeebの詳細仕様4.16.5/計画/共有ケースおよび5対象を参照。共有12件追加と3件の標準FS限定障害注入を別spec化。既存17件のassert、5対象実装、依存/共通設定不変。詳細仕様4.16.6と試験計画追記。
 - ローカルNode 24.24.0でmjs構文PASS、共有29件中27 PASS（追加12/12）、2 FAILは既存S03-P/aのuv_interface_addresses OS制限、skip 0。Vitest依存なしにつき障害注入3件とIstanbul実測未実施。
 - Windows V04はNode 29/29、Vitest isolation/fault両spec 32/32、skip 0、5対象全4指標100%必須。V02の限定CLI scopeを維持しBackups専用rootにTEMP/TMP/log/coverage。I1受入維持、I2機能GREEN維持、coverage/実Next build/HTTP、I3/I4、実DB移行・GC/公開未承認。HLDocS validator未実施。
+
+
+### 21.64 GC-R01-I2-04-V04 Windows機能全PASS・V05所有者欠落追加試験（2026-12-29）
+
+- 利用者Windows checkout 17ee5bfログ：Node 29/29（skip 0）、Vitest 32/32（障害注入3/3含む）。全体Stmts 99.66/Branch 99.61/Funcs 100/Lines 100。通常adapter/build/files/log全指標100%、gateのみ98.91/98.73/100/100、残り1 statement/1 branchは75行目。警告は失敗ではない。
+- 現行gate 75行目のnullish ownerId側を不足候補とし（V04 LCOV枝ID未提供）、詳細仕様4.16.7を先行追加、共有S04-eでownerId欠落/undefined/null、marker null/ownerId欠落、DB/control不変と復元後正規capability一回消費を検証。既存29件、障害注入3件、実装/依存/設定不変。ローカル構文PASS、追加ケース限定Node 1/1 PASS。全体再測定は未実施。
+- V05 Windows Node 30/30、Vitest 33/33、skip 0、対象5ファイル全4指標100%を要求。I1受入・I2機能GREEN維持、I2 coverage/実Next build/HTTP、I3/I4、実DB移行・GC/公開未承認。HLDocS validator未実施。
