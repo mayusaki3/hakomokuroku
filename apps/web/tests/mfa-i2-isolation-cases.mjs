@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createServer, request } from 'node:http';
 import { networkInterfaces } from 'node:os';
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile, link } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -371,4 +371,238 @@ export function registerIsolationTests(test, load) {
       assert.throws(() => createLogGuard(needles));
     }
   });
+
+  // I2-04 coverage cases; all real operations are limited to synthetic fixtures.
+  test(prefix + 'S01-d: staging rejects invalid Git and directory inputs', async () => withRoot(async root => {
+    const f = await repoFixture(root);
+    const { stageSources } = await load('build');
+    const before = git(f.repository, ['status', '--porcelain']);
+    await assert.rejects(() => stageSources({ ...f, commit: '0'.repeat(40) }), /I2 Git source read failed/);
+    await assert.rejects(() => stageSources({ ...f, workRoot: 'relative' }), /I2 absolute directory required/);
+    await assert.rejects(() => stageSources({ ...f, workRoot: join(f.repository, 'README.md') }), /I2 linked or invalid directory/);
+    const sentinel = join(f.workRoot, 'sentinel');
+    await writeFile(sentinel, 'preserve');
+    await assert.rejects(() => stageSources(f), /I2 staging root must be empty/);
+    assert.deepEqual(await readdir(f.workRoot), ['sentinel']);
+    assert.equal(await readFile(sentinel, 'utf8'), 'preserve');
+    assert.equal(git(f.repository, ['status', '--porcelain']), before);
+  }));
+
+  test(prefix + 'S01-e: nonregular, case-colliding and missing tracked inputs rejected', async () => withRoot(async root => {
+    const f = await repoFixture(root);
+    const { stageSources } = await load('build');
+    const blob = git(f.repository, ['rev-parse', f.commit + ':README.md']);
+    // Direct index entries avoid host symlink privileges and case-insensitive checkout behavior.
+    const commitIndex = () => {
+      git(f.repository, ['-c', 'user.name=I2 fixture', '-c', 'user.email=i2@example.invalid',
+        '-c', 'commit.gpgsign=false', 'commit', '-qm', 'coverage fixture']);
+      return git(f.repository, ['rev-parse', 'HEAD']);
+    };
+    for (const [args, expected] of [
+      [['update-index', '--add', '--cacheinfo', '120000,' + blob + ',synthetic-link'], /I2 non-regular tracked entry/],
+      [['-c', 'core.ignorecase=false', 'update-index', '--add', '--cacheinfo', '100644,' + blob + ',readme.md'], /I2 case-colliding tracked entry/],
+      [['update-index', '--force-remove', TEMPLATE], /I2 missing tracked build input/],
+    ]) {
+      git(f.repository, ['read-tree', f.commit]);
+      git(f.repository, args);
+      const commit = commitIndex();
+      await assert.rejects(() => stageSources({ ...f, commit }), expected);
+      assert.deepEqual(await readdir(f.workRoot), []);
+      assert.equal(await readFile(join(f.repository, '.env'), 'utf8'), 'SYNTHETIC_UNTRACKED_SENTINEL');
+    }
+  }));
+
+  test(prefix + 'S01-f: executable blob, identity, extra path and linked tree checks', async () => withRoot(async root => {
+    const f = await repoFixture(root);
+    const { stageSources, verifyStagedSources } = await load('build');
+    git(f.repository, ['update-index', '--chmod=+x', 'README.md']);
+    git(f.repository, ['-c', 'user.name=I2 fixture', '-c', 'user.email=i2@example.invalid',
+      '-c', 'commit.gpgsign=false', 'commit', '-qm', 'executable fixture']);
+    f.commit = git(f.repository, ['rev-parse', 'HEAD']);
+    assert.match(git(f.repository, ['ls-tree', f.commit, 'README.md']), /^100755 blob /);
+    const result = await stageSources(f);
+    for (const dir of [result.normalDir, result.testDir]) {
+      assert.equal(await readFile(join(dir, 'README.md'), 'utf8'), 'synthetic tracked source\n');
+    }
+    const other = join(root, 'outside'); await mkdir(other);
+    const sentinel = join(other, 'sentinel'); await writeFile(sentinel, 'outside');
+    for (const patch of [{ commit: '0'.repeat(40) }, { normalDir: other }, { testDir: other }])
+      await assert.rejects(() => verifyStagedSources(f, { ...result, ...patch }), /I2 staging identity mismatch/);
+    const extra = join(result.normalDir, 'extra.txt'); await writeFile(extra, 'extra');
+    await assert.rejects(() => verifyStagedSources(f, result), /I2 staged path mismatch/);
+    await rm(extra);
+    const linked = join(result.normalDir, 'linked');
+    await symlink(other, linked, process.platform === 'win32' ? 'junction' : 'dir');
+    await assert.rejects(() => verifyStagedSources(f, result), /I2 tree contains link/);
+    await rm(linked);
+    await verifyStagedSources(f, result);
+    assert.equal(await readFile(sentinel, 'utf8'), 'outside');
+    assert.equal(await readFile(join(f.repository, 'README.md'), 'utf8'), 'synthetic tracked source\n');
+  }));
+
+  test(prefix + 'S02-c: overlapping build roots and invalid build identities rejected', async () => withRoot(async root => {
+    const { verifyBuildSeparation } = await load('build');
+    const normalDir = join(root, 'normal'), testDir = join(root, 'test');
+    await mkdir(normalDir); await mkdir(testDir);
+    const nested = join(normalDir, 'nested'); await mkdir(nested);
+    for (const pair of [{ normalDir, testDir: normalDir }, { normalDir, testDir: nested }, { normalDir: nested, testDir: normalDir }])
+      await assert.rejects(() => verifyBuildSeparation(pair), /I2 build roots overlap/);
+    for (const [a, b] of [['', 'test'], ['normal', ''], ['same', 'same']]) {
+      await writeFile(join(normalDir, 'BUILD_ID'), a);
+      await writeFile(join(testDir, 'BUILD_ID'), b);
+      await assert.rejects(() => verifyBuildSeparation({ normalDir, testDir }), /I2 build identity mismatch/);
+    }
+  }));
+
+  test(prefix + 'S02-d: forbidden artifact path and malformed trace rejected', async () => withRoot(async root => {
+    const { verifyBuildSeparation } = await load('build');
+    const normalDir = join(root, 'normal'), testDir = join(root, 'test');
+    for (const dir of [normalDir, testDir]) await mkdir(join(dir, 'server'), { recursive: true });
+    await writeFile(join(normalDir, 'BUILD_ID'), 'normal');
+    await writeFile(join(testDir, 'BUILD_ID'), 'test');
+    await writeFile(join(normalDir, 'server/route.js'), 'ordinary');
+    await writeFile(join(testDir, 'server/route.js'), 'MFA_I2_INSTRUMENTED_ONLY');
+    const trace = join(normalDir, 'server/route.js.nft.json');
+    await writeFile(trace, JSON.stringify({ files: ['route.js'] }));
+    const forbidden = join(normalDir, 'server/mfa-i2-control-gate.js');
+    await writeFile(forbidden, 'synthetic');
+    await assert.rejects(() => verifyBuildSeparation({ normalDir, testDir }), /I2 ordinary artifact has test source/);
+    await rm(forbidden);
+    for (const manifest of [{}, { files: 'route.js' }, { files: [1] }]) {
+      await writeFile(trace, JSON.stringify(manifest));
+      await assert.rejects(() => verifyBuildSeparation({ normalDir, testDir }), /I2 invalid or contaminated trace/);
+    }
+    await writeFile(trace, JSON.stringify({ files: ['route.js'] }));
+    await verifyBuildSeparation({ normalDir, testDir });
+  }));
+
+  test(prefix + 'S03-d: capability lifetime and registry capacity boundaries', async () => {
+    const { createCapabilityRegistry } = await load('gate');
+    for (const cfg of [{ ttlMs: 0 }, { ttlMs: 60001 }, { ttlMs: 1.5 }, { now: 1 }])
+      assert.throws(() => createCapabilityRegistry(cfg), /I2 invalid capability lifetime/);
+    const context = { method: 'POST', route: '/api/auth/login/totp', group: 'g', requestId: 'a' };
+    const standard = createCapabilityRegistry();
+    assert.equal(standard.consume(standard.issue(context), context), true);
+    const registry = createCapabilityRegistry({ ttlMs: 100, now: () => 0 });
+    const tokens = Array.from({ length: 1024 }, () => registry.issue(context));
+    assert.equal(new Set(tokens).size, 1024);
+    assert.equal(registry.size(), 1024);
+    assert.throws(() => registry.issue(context), /I2 capability limit/);
+    registry.discard(tokens[0]);
+    assert.equal(registry.consume(tokens[0], context), false);
+    const fresh = registry.issue(context);
+    assert.equal(registry.size(), 1024);
+    assert.equal(registry.consume(fresh, context), true);
+    assert.equal(registry.consume(fresh, context), false);
+    registry.clear();
+    assert.equal(registry.size(), 0);
+  });
+
+  test(prefix + 'S03-e: inbound raw capability headers stripped and issued token discard', async () => withRoot(async root => {
+    const cfg = await gateFixture(root);
+    const { createRequestGate } = await load('gate');
+    const gate = await createRequestGate(cfg);
+    const raw = ['X-MFA-I2-Capability', 'fake-1', 'Host', 'localhost', 'x-mfa-i2-capability', 'fake-2'];
+    try {
+      const ordinary = input(cfg, { rawHeaders: [...raw], headers: { 'X-MFA-I2-Capability': 'fake', 'x-mfa-race-test-control': undefined } });
+      assert.equal((await gate.authorize(ordinary)).kind, 'ordinary');
+      assert.deepEqual(ordinary.rawHeaders, ['Host', 'localhost']);
+      assert.ok(!Object.keys(ordinary.headers).some(k => k.toLowerCase() === INTERNAL));
+      const local = input(cfg, { rawHeaders: [...raw], headers: { [INTERNAL]: 'fake' } });
+      assert.equal((await gate.authorize(local)).kind, 'control');
+      assert.deepEqual(local.rawHeaders, ['Host', 'localhost']);
+      const context = { method: 'POST', route: '/api/auth/login/totp', group: 'g', requestId: 'req-a' };
+      const token = local.headers[INTERNAL];
+      assert.ok(typeof token === 'string' && token !== 'fake');
+      gate.discard(token);
+      assert.equal(gate.consume(token, context), false);
+      const next = input(cfg, { headers: { 'x-mfa-race-test-request-id': 'req-b' } });
+      assert.equal((await gate.authorize(next)).kind, 'control');
+      assert.equal(gate.consume(next.headers[INTERNAL], { ...context, requestId: 'req-b' }), true);
+    } finally { gate.close(); }
+  }));
+
+  test(prefix + 'S04-c: owned paths and valid-format marker mismatch rejected', async () => withRoot(async root => {
+    const owned = join(root, 'owned'); await mkdir(owned);
+    const cfg = await gateFixture(owned);
+    const { createRequestGate } = await load('gate');
+    await assert.rejects(() => createRequestGate({ ...cfg, ownerRoot: 'relative' }), /I2 absolute owned path required/);
+    await assert.rejects(() => createRequestGate({ ...cfg, ownerRoot: join(owned, OWNER) }), /I2 unsafe owned path/);
+    const wrongId = (cfg.ownerId[0] === '0' ? '1' : '0') + cfg.ownerId.slice(1);
+    await assert.rejects(() => createRequestGate({ ...cfg, ownerId: wrongId }), /I2 owner mismatch/);
+    const outside = join(root, 'outside'); await mkdir(outside);
+    const sentinel = join(outside, 'sentinel'); await writeFile(sentinel, 'outside');
+    const linked = join(owned, 'linked');
+    await symlink(outside, linked, process.platform === 'win32' ? 'junction' : 'dir');
+    await assert.rejects(() => createRequestGate({ ...cfg, controlDir: linked }), /I2 unsafe owned path/);
+    assert.equal(await readFile(sentinel, 'utf8'), 'outside');
+  }));
+
+  test(prefix + 'S04-d: reissue fixture control limited to reissue route', async () => withRoot(async root => {
+    const cfg = await gateFixture(root);
+    const { createRequestGate } = await load('gate');
+    const gate = await createRequestGate(cfg);
+    const headers = { 'x-mfa-race-test-control': undefined, 'x-mfa-race-test-reissue-fixture': '1', [INTERNAL]: 'fake' };
+    try {
+      const wrong = input(cfg, { headers });
+      assert.equal((await gate.authorize(wrong)).kind, 'denied');
+      assert.equal(wrong.headers[INTERNAL], undefined);
+      const route = '/api/auth/totp/recovery/reissue';
+      const valid = input(cfg, { url: route, headers });
+      assert.equal((await gate.authorize(valid)).kind, 'control');
+      const context = { method: 'POST', route, group: 'g', requestId: 'req-a' };
+      assert.ok(typeof valid.headers[INTERNAL] === 'string' && valid.headers[INTERNAL] !== 'fake');
+      assert.equal(gate.consume(valid.headers[INTERNAL], context), true);
+      assert.equal(gate.consume(valid.headers[INTERNAL], context), false);
+      assert.deepEqual(await readdir(join(cfg.controlDir, 'g')), []);
+    } finally { gate.close(); }
+  }));
+
+  test(prefix + 'S05-d: absent, oversized and unsafe fixed fixture files', async () => withRoot(async root => {
+    const cfg = await gateFixture(root);
+    const { readControlFixture } = await load('files');
+    const ref = { controlDir: cfg.controlDir, group: 'g', requestId: 'a', kind: 'clock' };
+    const path = join(cfg.controlDir, 'g', 'a.clock.json');
+    assert.equal(await readControlFixture(ref), null);
+    await writeFile(path, 'x'.repeat(4097));
+    await assert.rejects(() => readControlFixture(ref), /I2 oversized control fixture/);
+    await rm(path); await mkdir(path);
+    await assert.rejects(() => readControlFixture(ref), /I2 unsafe control file/);
+    await rm(path, { recursive: true });
+    const sentinel = join(root, 'outside-clock.json');
+    const value = '{"now":"2026-12-27T00:00:00.000Z"}';
+    await writeFile(sentinel, value);
+    await link(sentinel, path);
+    await assert.rejects(() => readControlFixture(ref), /I2 unsafe control file/);
+    assert.equal(await readFile(sentinel, 'utf8'), value);
+  }));
+
+  test(prefix + 'S05-e: default timeout supports independent ready and release', async () => withRoot(async root => {
+    const cfg = await gateFixture(root);
+    const { readyAndWaitOwned, releaseOwned } = await load('files');
+    const ref = { controlDir: cfg.controlDir, group: 'g', requestId: 'default' };
+    const dir = join(cfg.controlDir, 'g');
+    const settled = readyAndWaitOwned(ref).then(() => true, () => false);
+    try {
+      for (let i = 0; i < 200 && !(await readdir(dir)).includes('default.ready'); i++)
+        await new Promise(ok => setTimeout(ok, 5));
+      await releaseOwned(ref);
+      assert.equal(await settled, true);
+      assert.deepEqual((await readdir(dir)).sort(), ['default.ready', 'default.release']);
+    } finally { await settled; }
+  }));
+
+  test(prefix + 'S06-c: invalid log channel and chunk preserve scanner state', async () => {
+    const { createLogGuard } = await load('logs');
+    const guard = createLogGuard([{ id: 'synthetic', value: 'test-value' }]);
+    guard.observe('stdout', Buffer.from('test-'));
+    assert.throws(() => guard.observe('other', Buffer.from('value')), /I2 invalid log chunk/);
+    assert.throws(() => guard.observe('stdout', 'value'), /I2 invalid log chunk/);
+    assert.deepEqual(guard.result(), { pass: true, matchedIds: [] });
+    guard.observe('stdout', Buffer.from('value'));
+    assert.deepEqual(guard.result(), { pass: false, matchedIds: ['synthetic'] });
+  });
 }
+
+/** Reuse the same owned synthetic fixtures in the separate fault-injection suite. */
+export { withRoot, repoFixture, gateFixture };
