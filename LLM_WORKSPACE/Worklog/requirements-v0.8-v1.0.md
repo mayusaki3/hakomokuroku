@@ -1711,3 +1711,10 @@ URLは格納しない。
 - 利用者A案承認。Windows P01ログ：3ローカルファイル＋.gitignoreの退避・SHA-256一致、追跡解除後3実体のSHA-256維持、ignore確認、4ファイル限定commit/push成功。Backups/hakomokuroku/GC-R01-I2-05-P01/20261229-024215。P01 PASS。
 - GitHub develop 6072049a5b99d175739a7927c0b0d2cbcdd121b2 の非切断tree metadataで3禁止入力不存在、.gitignoreに対象3件とSQLite sidecar除外を確認。内容未読、履歴非改変、stageSources禁止条件不変。実秘密が過去に含まれた場合の対応は別途。
 - 詳細仕様4.16.13・計画に記録。Windows V02でNode33/33・Vitest36/36・6対象全4指標100%、skipなど0を検証。I1回帰・実Next境界6件は後続。P01は前提解消のみ、実staging/build/HTTP未実施、I1/I2-04既受入維持、I2全体/I3/I4/実DB移行/GC/公開未承認。HLDocS validator未実施。
+
+
+### 21.70 GC-R01-I2-05-V02 Windows単体GREEN受入PASS・V03 I1回帰（2026-12-29）
+
+- 利用者Windows checkout 1d3a29327d3155c8071769e897f1dbef8b1f6b61：Node 33/33（fail/cancel/skip/todo 0）、Vitest 2 suites 36/36（33＋障害注入3）、対象6ファイル及び全体Stmts/Branch/Funcs/Lines 100%。V02単体GREEN受入PASS。既知警告は失敗ではない。
+- I1-V12受入commit ee418ceとの差分確認：対象認証/単体/SQLite runner/schema/SQLの変更はlogin/totp routeのみ（P01のルート既存DB追跡解除は別）。V03で9 suites 129/129・7対象100%・隔離SQLite17/17（1反復）・Web全体tsc --noEmit --incremental false 終了0を要求。既受入migration/合成probeを維持。詳細仕様4.16.14・計画更新。
+- V03実測・実Next両build/HTTP6件未実施。I2全体/I3/I4/実DB移行/GC/公開未承認。HLDocS validator未実施。

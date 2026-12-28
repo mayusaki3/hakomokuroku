@@ -895,6 +895,12 @@ MFA-RACE-027-I2-S03-f：固定時計で登録済みtokenに対しnull context、
 
 次はI2-05-V02 Windows共有Node33件・Vitest36件（障害注入3件）、skip/cancel/todo 0、通常adapter/試験template/build/gate/files/logの6対象全4指標100%を確認する。I1回帰と実Next境界6件は後続の別検証で実施する。I2全体/実DB移行/GC/公開未承認。
 
+#### 4.16.14 I2-05-V02 単体GREEN受入・V03 I1回帰
+
+Windows checkout 1d3a29327d3155c8071769e897f1dbef8b1f6b61、Node 33/33（fail/cancel/skip/todo 0）、Vitest 2 suites 36/36（共有33＋障害注入3）、Istanbul対象6ファイル及び全体のStatements/Branches/Functions/Lines 100%。S03-g/hを含む単体GREEN受入PASS。既知モジュール形式及びbaseline-browser-mapping更新警告は試験失敗ではない。依存変更なし。
+
+次工程V03はI1-V12の9 suites 129件、指定7ファイル全4指標100%、既存run-mfa-api-sqlite.mjsの所有隔離DB 17件（1反復）、Web tsconfig全体の型検査終了0を要求。通常login/totpの受付前adapter追加に対する回帰確認。I1-V12受入commitから対象コードの変更はlogin/totp routeのみ（ルートprisma/dev.dbはP01で追跡解除、migration SQL/schema/runner不変）。既受入migrationと合成probeは維持し、次のI2実Next両build/HTTP6件は別ゲート。実サービスDBを使用しない。I2全体/実DB移行/GC/公開未承認。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
