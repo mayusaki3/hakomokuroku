@@ -1683,3 +1683,10 @@ URLは格納しない。
 - 利用者Windows checkout 7788012：共有30/30、Vitest 33/33 PASS。対象5ファイル各Branch/Funcs/Lines 100%、全体Stmts 99.66%、gateのみ98.91%、未到達行表示なし。S04-eで最後のbranch到達、statementは1残存。通常adapter/build/files/log各4指標100%。
 - 最新gateと全consume呼出を照合し、登録済みtoken＋不正形式contextの50行目同一行catchを残存候補と特定（statementMap未取得なので未確定）。詳細仕様4.16.8先行追加、共有S03-fで不正context非消費・例外非露出・正規一回消費を検証。ローカル構文/限定Node 1/1 PASS。既存30/障害注入3・実装・設定不変。
 - V06はWindows Node 31/31、Vitest 34/34、skip 0、5対象全4指標100%を要求。JSON reporterもCLI追加し残存時はstatementMapで位置を特定。I1受入・I2機能GREEN維持、I2 coverage/実Next build/HTTP、I3/I4、実DB移行・GC/公開未承認。HLDocS validator未実施。
+
+
+### 21.66 GC-R01-I2-04-V06 単体受入PASS・I2-05実Next境界検証設計（2026-12-29）
+
+- 利用者Windows checkout a38c4f70c6b62c174c2524c8b73b04505cf433c5：Node 31/31 PASS（fail/cancel/skip/todo 0）、Vitest 2ファイル34/34 PASS（障害注入3件含む）。Istanbul対象5ファイル各および全体Stmts/Branch/Funcs/Lines 100%。S03-fで最後のstatement不足解消。I2-04単体受入PASS。既知警告は失敗ではない。実build/HTTP/配布・I2全体は未受入。
+- 現行package/lockfile指定(pnpm 9.15.9)、Next 14.2.5、next.config.mjs/tsconfig、実login/totp/reissue route、Prisma/crypto、既存staging/oracle/gateを参照。詳細仕様4.16.10・試験計画にI2-05先行6ケース（S01-R1/S02-R1/S07-R1/S08-R1–R3）設計。既決A案の同一commit独立build/DB・標準next start vs 専用listenerを維持。試験限定global bridgeで実peerからの一回capabilityを実Next routeへ接続する候補（module境界成立は未実証）、受付前ready/release、通常404/DB不変/機密非露出。通常adapter無制御、外部headerのみfallbackなし。次はテストコード/REDから、実装はその後。
+- 設計と受入記録のみ、コード・build/HTTP未実施、HLDocS validator未実施。I1/I2-04受入維持、I2の実HTTP全体/145ケース、I3/I4、実DB移行・GC/公開未承認。
