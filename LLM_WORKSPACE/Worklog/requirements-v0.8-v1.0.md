@@ -1646,3 +1646,11 @@ URLは格納しない。
 - Coverageは通常adapter 1ファイルのみ全4指標100%。残る4 helperは未計測であり、5対象の受入条件は未達（不足率未確定）。vitest.config.mtsにはcoverage除外の上書きがなく、Vitest v2既定のtest?(s)/**除外が該当（https://v2.vitest.dev/config/#coverage-exclude）。
 - V02は同一テスト・実装を用い、CLIでcoverage.includeを対象5ファイルに限定、coverage.excludeを**/*.spec.*に上書きしcoverage.all=trueで欠落防止、Backups/hakomokuroku/GC-R01-I2-04-V02配下にログと専用coverageを保存。5ファイルが全て出力されることと各4指標を確認し、不足時は番号付き追加テストを設計する。共通Vitest設定、依存、実装、既存テストを変更しない。
 - I2-04機能GREENのみ成立、カバレッジgate保留。実Next artifact/HTTP、I2全体、I3/I4、実DB移行・GC/公開は未承認。HLDocS validator未実施。
+
+
+
+### 21.61 GC-R01-I2-04-V02 カバレッジ実測・未到達箇所精査（2026-12-28）
+
+- 利用者Windows Vitest 2.1.9/Istanbulログ：17/17 PASS、対象5ファイルすべて計測。全体 Statements 88.77%、Branches 87.83%、Functions 97.87%、Lines 94.11%。通常adapterは全4指標100%。
+- build-isolation 86.25/85.71/100/93.54、control-files 92.98/90.38/100/97.50、control-gate 88.04/87.34/95/91.78、log-guard 95.45/95/100/100（順序はStmts/Branch/Funcs/Lines）。カバレッジgate未達。表の行番号は一部省略されるためV02のlcov.infoから未到達DA/BRDA/FNDAを抽出し、現行5対象コード・既存ケースと照合して番号付き追加ケースを設計する。既存テスト・実装・閾値の変更なし。
+- I2-04機能GREENを維持。カバレッジ100%確認、実Next build/HTTP、I2受入、I3/I4、実DB移行・GC/公開は未完了・未承認。
