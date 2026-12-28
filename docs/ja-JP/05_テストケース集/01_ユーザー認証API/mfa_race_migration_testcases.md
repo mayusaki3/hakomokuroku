@@ -843,6 +843,12 @@ V04 Windows（17ee5bf）でNode 29/29、Vitest 32/32、障害注入3/3 PASS。5�
 
 MFA-RACE-027-I2-S04-e：実所有root・正規marker/DB sentinelを用い、ownerIdプロパティ欠落、明示undefined/null、marker JSON nullおよびownerId欠落を独立入力として、createRequestGateのowner mismatch拒否とDB/control非改変を確認する。正規marker復元後に正規ownerで制御capabilityを発行・一回消費できることを陽性対照とする。共有テストへ1件追加、既存29件/障害注入3件と実装不変。Windows V05 Node 30/30、Vitest 33/33、skip 0、対象5ファイル各4指標100%を要求。まだ実Next build/HTTP受入ではない。
 
+#### 4.16.8 I2-04-V06 登録済みcapabilityに対する不正context
+
+V05 Windows（7788012）で共有30/30、Vitest 33/33 PASS、対象5ファイルのBranches/Functions/Linesは各100%、Statementsは全体99.66%、gateのみ98.91%。未到達行表示なし。現行gateのconsume内（50行目、try/catchが同一行）を既存全consume呼出と照合すると、有効な未消費tokenを指定した不正形式contextでのcontextKey例外catchが未試験。未到達statementの有力候補であり、Istanbul statementMapで未確定のためV06再測定で判定する。
+
+MFA-RACE-027-I2-S03-f：固定時計で登録済みtokenに対しnull context、非POST、許可外route、不正group/request IDを個別入力し、例外を外へ出さずfalse、登録数不変を確認。正規contextで同tokenを一回消費でき、再利用不可となる陽性対照を置く（現行context不一致時の非消費契約維持）。共有へ1件追加し既存30件・障害注入3件・実装不変。V06 Node 31/31、Vitest 34/34、skip 0、5対象全4指標100%を要求。追加でJSON coverage reporterを保存し、残存未到達statementがあればstatementMapから行/列を特定する。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
