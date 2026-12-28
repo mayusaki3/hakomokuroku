@@ -837,6 +837,12 @@ V02のWindows LCOV（実装ceb8a34、17/17 PASS）にて全5対象を計測し�
 
 ローカルNode 24.24.0構文チェックPASS、共有29件中27 PASS・2 FAIL（既存S03-P/aのみnetworkInterfacesのuv_interface_addresses環境制限）、追加12/12 PASS、skip 0。Vitest/Istanbul依存なしのため障害注入3件、Windows全32件とcoverage実測は未実施。WindowsではBackups/hakomokuroku/GC-R01-I2-04-V04にTEMP/TMP、ログ、coverageを保存し、Node共有29/29、Vitestはisolation.spec.mjsとisolation-fault.spec.mjsを同時に指定して32/32、skip 0、対象5ファイル全4指標100%を要求する。V02と同じ限定coverage.include、coverage.exclude、coverage.all=trueを使用。未到達が残る場合はLCOVにより追加ケースを検討する。既存実装・閾値・通常route変更なし、I2実build/HTTPと公開gateは未成立。
 
+#### 4.16.7 I2-04-V05 所有者情報欠落の追加試験
+
+V04 Windows（17ee5bf）でNode 29/29、Vitest 32/32、障害注入3/3 PASS。5対象の全体はStmts 99.66/Branch 99.61/Funcs 100/Lines 100、gateのみ98.91/98.73/100/100、75行目に未到達1 statement・1 branchが残った。現行75行目の `cfg.ownerId ?? ''` のnullish側を未検証候補と特定した（V04 LCOV枝番号未取得のため確定は再実測）。
+
+MFA-RACE-027-I2-S04-e：実所有root・正規marker/DB sentinelを用い、ownerIdプロパティ欠落、明示undefined/null、marker JSON nullおよびownerId欠落を独立入力として、createRequestGateのowner mismatch拒否とDB/control非改変を確認する。正規marker復元後に正規ownerで制御capabilityを発行・一回消費できることを陽性対照とする。共有テストへ1件追加、既存29件/障害注入3件と実装不変。Windows V05 Node 30/30、Vitest 33/33、skip 0、対象5ファイル各4指標100%を要求。まだ実Next build/HTTP受入ではない。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
