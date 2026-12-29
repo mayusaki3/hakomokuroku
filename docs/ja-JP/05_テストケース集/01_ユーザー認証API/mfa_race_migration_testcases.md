@@ -992,6 +992,30 @@ A04/A05はWなしの既存範囲、A08〜A10はWあり安全ケースに対応�
 
 本節はA詳細テスト設計。先行テストコード、RED、実装、GREEN、HLDocS validatorは未実施。I1/I2-04/I2-05の既受入は維持、B〜E、I2全体/I3/I4・実サービスDB移行/GC/公開は未承認。
 
+
+#### 4.16.19 GC-R01-I2-06-A-V01 先行テストコード・期待RED（2026-12-29）
+
+develop adfc5ea0f4fb12844239ee7bce405eeb7fc11d1f（4.16.18承認済み）から先行テストのみ追加。対象実装 mfa-i2-http-foundation.mjs は作成しない。既存境界6ケース・認証実装・schema・migration・既存runnerを変更しない。
+
+| 責務 | 副ID範囲（prefix MFA-RACE-027-I2-A-） | 件数 |
+| --- | --- | ---: |
+| 固定起動profile | U01-01〜06 | 6 |
+| 所有handle・停止・再起動・部分startup cleanup | U02-01〜05 | 5 |
+| exact-byte private capture（既知/後登録/stream分離/上限/破棄） | U03-01〜08 | 8 |
+| 145一覧/6件選択・W有無・所有構成 | U04-01〜05 | 5 |
+| HTTP/state/Cookie/Device/Prefix/W oracle正常・負対照 | U05-01〜07 | 7 |
+| 合計 | | 31 |
+
+- 試験用新規ファイル：mfa-i2-http-foundation.selftest.mjs（4.16.18実HTTP13件）、mfa-i2-http-foundation-cases.mjs（単体31件の共通登録）、mfa-i2-http-foundation.unit.selftest.mjs（Node）、mfa-i2-http-foundation.spec.mjs（Vitest）、mfa-i2-http-foundation-test-support.mjs（HEAD/Backups root/不在判定）、fixtures-a-scenario-list.json（元runnerから固定した145 name/ids）。
+- V02で実装すべき試験専用契約を先行テストで定義：createFoundation({criteria,normal,instrumented,harness}) の prepare/start/stop/startAll/status/register/lifecycle/finish、selectProfile、createOwnedChildren、createRuntimeCapture、validateBuildPair、checkWitnessSchema、selectFoundationScenarios、checkRecoveryTransition。通常all-absent/mode-absent/enabled-looking・試験enabled/disabledを固定し、任意env指定は拒否。runtime stream上限8 MiB、safe summaryのみ、終了後retainedBytes=0。実runnerの --foundation --list は安全6件、未接続シナリオは FOUNDATION_SCENARIO_NOT_CONNECTED として起動前に拒否。
+- S08-A02は所有範囲内で負対照の設定を検証した後、通常BUILD_IDを一時退避して2childのstartup batchの後段を失敗させる。先行した試験childのready/close/非到達、別の所有peer生存を照合し、BUILD_IDはfinallyで復元する。強制crashやサービス資材には触れない。
+- 実HTTP側は親の別Prisma/SQLite接続・既存HTTP/Cookieおよびretry oracle・現行Device credential verifierで照合し、targetの自己報告だけを合格としない。実buildや実HTTPはまだ実行しない。
+- Windows REDコマンドは node --test --test-reporter=tap apps/web/tests/mfa-i2-http-foundation.unit.selftest.mjs と node --test --test-reporter=tap apps/web/tests/mfa-i2-http-foundation.selftest.mjs を独立実行。各終了1、前者tests/fail=31・後者tests/fail=13、pass/cancelled/skipped/todo=0、error行の TARGET_NOT_IMPLEMENTED: mfa-i2-http-foundation.mjs が各31/13のみ。HEAD不一致・root不備・対象の片側存在・構文/依存エラー等はRED不成立。Backups/hakomokuroku/GC-R01-I2-06-A-V01の専用root/tempを指定し、環境変数復元、ログ保持。
+- 作成時の合成Git checkout（Linux Node v24.24.0）で新規.mjs 5本の構文確認、同じsupport/helperを用いた依存なしRED 31/31・13/13、終了1・その他0を確認。未追跡targetを配置する負対照は31件Target identity mismatch、TARGET_NOT_IMPLEMENTED 0。実GitHub checkout/Windows RED、実装/coverage/実HTTP・HLDocS validatorは未実施。合成結果をA受入や実HTTP結果に代用しない。
+
+A-V01 Windows RED確認待ち。次のA-V02は結果受領・承認後。I1/I2-04/I2-05既受入維持、A受入/B〜E/I2全体/I3/I4・実DB移行/GC/公開未承認。
+
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

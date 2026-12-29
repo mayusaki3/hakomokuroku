@@ -1746,3 +1746,10 @@ URLは格納しない。
 - 利用者OK。develop 2fe3d664a0be6c285bc815b816315d512a066b02 の詳細仕様4.16.17・API7.1〜7.7・schema・認証/device・I2-05 harness/listener/gate/staging/log・snapshot/HTTP/witness oracleを照合。A〜E順序確定。Aは通常別DB/Wなしと試験2childの共有所有DB/Wあり、既存安全6の接続、通常認証X/R・Cookie/Session/Device/Prefix・制御非干渉、所有停止/再起動・捕捉ログ非漏洩を対象。新規foundation/selftest未存在確認。
 - 4.16.18と計画に実基盤13件・単体責務U01〜U05を追加。A-V01先行テスト/期待RED、V02 GREEN/対象4指標100%・33/36・129/17・型検査、V03実build・V04 6/6回帰・A 13/13（1反復）。具体的単体副ID/RED件数は先行コード時確定。既知生成値の遡及scanはprivate bounded memory、超過NG。旧malformedは専用listener403に対応、公開契約不変。受付後/競合/故障/reissue/upgradeは後続。
 - 設計のみ、テスト/実装変更・実測未実施。I1/I2-04/I2-05維持、A受入/B〜E/I2全体/I3/I4・実DB移行/GC/公開未承認。HLDocS validator未実施。次はA-V01の先行テストコード作成。
+
+
+### 21.75 GC-R01-I2-06-A-V01 先行試験コード作成・期待RED固定（2026-12-29）
+
+- 利用者OK、develop adfc5ea0f4fb12844239ee7bce405eeb7fc11d1fを参照。新規foundation実基盤13件、単体U01-01〜06/U02-01〜05/U03-01〜08/U04-01〜05/U05-01〜07の31件、Node/Vitest共有登録、exact HEAD/root/target確認、元runner145 name/ids固定snapshotを追加。A実装・既存V04/認証/DB/schema/runner変更なし。
+- 4.16.19と試験計画に、固定profile/所有handle/後登録exact-byte捕捉/実DB・HTTP/Cookie/Device/Prefix/W/CLI・startup部分失敗cleanupの試験契約、実基盤13＋単体31の期待RED条件を記録。合成Git checkout Linux Node v24.24.0で新規.mjs 5本構文OK、Node各終了1、TARGET_NOT_IMPLEMENTED 13/31（failも同数、その他0）。未追跡target負対照31件は期待RED marker 0。
+- Windows exact HEAD RED実測待ち（専用Backups root/temp、2ログ保持）。実build/HTTP/対象coverage/既存回帰の再計測・HLDocS validator未実施。A-V02実装はRED受領/承認後。既受入I1/I2-04/I2-05維持、A/B〜E/I2全体/I3/I4・実サービスDB移行/GC/公開未承認。

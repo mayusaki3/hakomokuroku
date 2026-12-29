@@ -1,0 +1,582 @@
+[
+  {
+    "scenario": "safety-normal",
+    "ids": "027/028"
+  },
+  {
+    "scenario": "safety-mode-absent",
+    "ids": "027/028"
+  },
+  {
+    "scenario": "safety-wrong-secret",
+    "ids": "027/028"
+  },
+  {
+    "scenario": "safety-missing-secret",
+    "ids": "027/028"
+  },
+  {
+    "scenario": "safety-malformed-group",
+    "ids": "027/028"
+  },
+  {
+    "scenario": "safety-malformed-id",
+    "ids": "027/028"
+  },
+  {
+    "scenario": "invalid-request-content-type",
+    "ids": "028"
+  },
+  {
+    "scenario": "invalid-request-json",
+    "ids": "028"
+  },
+  {
+    "scenario": "invalid-request-array",
+    "ids": "028"
+  },
+  {
+    "scenario": "invalid-request-challenge",
+    "ids": "028"
+  },
+  {
+    "scenario": "invalid-request-factor",
+    "ids": "028"
+  },
+  {
+    "scenario": "device-bind-failure",
+    "ids": "028"
+  },
+  {
+    "scenario": "guard-totp-a-post",
+    "ids": "022a"
+  },
+  {
+    "scenario": "guard-totp-a-pre",
+    "ids": "022a"
+  },
+  {
+    "scenario": "guard-totp-b-post",
+    "ids": "022b"
+  },
+  {
+    "scenario": "guard-totp-b-pre",
+    "ids": "022b"
+  },
+  {
+    "scenario": "guard-totp-c-post",
+    "ids": "022c"
+  },
+  {
+    "scenario": "guard-totp-c-pre",
+    "ids": "022c"
+  },
+  {
+    "scenario": "guard-totp-d-post",
+    "ids": "022d"
+  },
+  {
+    "scenario": "guard-totp-d-pre",
+    "ids": "022d"
+  },
+  {
+    "scenario": "guard-totp-e-post",
+    "ids": "022e"
+  },
+  {
+    "scenario": "guard-totp-e-pre",
+    "ids": "022e"
+  },
+  {
+    "scenario": "guard-totp-f-post",
+    "ids": "022f"
+  },
+  {
+    "scenario": "guard-totp-f-pre",
+    "ids": "022f"
+  },
+  {
+    "scenario": "guard-totp-g-post",
+    "ids": "022g"
+  },
+  {
+    "scenario": "guard-totp-h-post",
+    "ids": "022h"
+  },
+  {
+    "scenario": "guard-totp-h-pre",
+    "ids": "022h"
+  },
+  {
+    "scenario": "guard-totp-i-post",
+    "ids": "022i"
+  },
+  {
+    "scenario": "guard-totp-i-pre",
+    "ids": "022i"
+  },
+  {
+    "scenario": "guard-totp-j-post",
+    "ids": "022j"
+  },
+  {
+    "scenario": "guard-totp-j-pre",
+    "ids": "022j"
+  },
+  {
+    "scenario": "guard-totp-k-post",
+    "ids": "022k"
+  },
+  {
+    "scenario": "guard-totp-k-pre",
+    "ids": "022k"
+  },
+  {
+    "scenario": "guard-totp-l-post",
+    "ids": "022l"
+  },
+  {
+    "scenario": "guard-totp-m-post",
+    "ids": "022m"
+  },
+  {
+    "scenario": "guard-totp-m-pre",
+    "ids": "022m"
+  },
+  {
+    "scenario": "guard-totp-n-post",
+    "ids": "022n"
+  },
+  {
+    "scenario": "guard-j-absent-post",
+    "ids": "022j"
+  },
+  {
+    "scenario": "guard-j-absent-pre",
+    "ids": "022j"
+  },
+  {
+    "scenario": "guard-j-absent-totp-post",
+    "ids": "022j"
+  },
+  {
+    "scenario": "guard-j-absent-totp-pre",
+    "ids": "022j"
+  },
+  {
+    "scenario": "lock-boundary-old-before-R",
+    "ids": "022o"
+  },
+  {
+    "scenario": "lock-boundary-old-before-TOTP",
+    "ids": "022o"
+  },
+  {
+    "scenario": "lock-boundary-old-before-X",
+    "ids": "022o"
+  },
+  {
+    "scenario": "lock-boundary-old-equal-R",
+    "ids": "022o"
+  },
+  {
+    "scenario": "lock-boundary-old-equal-TOTP",
+    "ids": "022o"
+  },
+  {
+    "scenario": "lock-boundary-old-equal-X",
+    "ids": "022o"
+  },
+  {
+    "scenario": "lock-boundary-old-after-R",
+    "ids": "022o"
+  },
+  {
+    "scenario": "lock-boundary-old-after-TOTP",
+    "ids": "022o"
+  },
+  {
+    "scenario": "lock-boundary-old-after-X",
+    "ids": "022o"
+  },
+  {
+    "scenario": "lock-boundary-dedicated-before-R",
+    "ids": "022o/004(partial)"
+  },
+  {
+    "scenario": "lock-boundary-dedicated-before-TOTP",
+    "ids": "022o/004(partial)"
+  },
+  {
+    "scenario": "lock-boundary-dedicated-before-X",
+    "ids": "022o/004(partial)"
+  },
+  {
+    "scenario": "lock-boundary-dedicated-equal-R",
+    "ids": "022o/004(partial)"
+  },
+  {
+    "scenario": "lock-boundary-dedicated-equal-TOTP",
+    "ids": "022o/004(partial)"
+  },
+  {
+    "scenario": "lock-boundary-dedicated-equal-X",
+    "ids": "022o/004(partial)"
+  },
+  {
+    "scenario": "lock-boundary-dedicated-after-R",
+    "ids": "022o/004(partial)"
+  },
+  {
+    "scenario": "lock-boundary-dedicated-after-TOTP",
+    "ids": "022o/004(partial)"
+  },
+  {
+    "scenario": "lock-boundary-dedicated-after-X",
+    "ids": "022o/004(partial)"
+  },
+  {
+    "scenario": "totp-priority-valid",
+    "ids": "028"
+  },
+  {
+    "scenario": "totp-priority-fallback",
+    "ids": "028"
+  },
+  {
+    "scenario": "totp-used-challenge",
+    "ids": "021c/028"
+  },
+  {
+    "scenario": "valid-simultaneous",
+    "ids": "001/007/009/014"
+  },
+  {
+    "scenario": "valid-a-first",
+    "ids": "002/007/014"
+  },
+  {
+    "scenario": "valid-b-first",
+    "ids": "007/014"
+  },
+  {
+    "scenario": "replay-distinct",
+    "ids": "003/015"
+  },
+  {
+    "scenario": "replay-used",
+    "ids": "003/021c"
+  },
+  {
+    "scenario": "mixed-simultaneous",
+    "ids": "005/010/013"
+  },
+  {
+    "scenario": "mixed-invalid-first",
+    "ids": "005/011"
+  },
+  {
+    "scenario": "mixed-valid-first",
+    "ids": "005/012/017"
+  },
+  {
+    "scenario": "same-challenge-valid",
+    "ids": "021a"
+  },
+  {
+    "scenario": "same-challenge-mixed",
+    "ids": "021b"
+  },
+  {
+    "scenario": "used-unconsumed",
+    "ids": "021c"
+  },
+  {
+    "scenario": "guard-a-post",
+    "ids": "022a/026(partial)"
+  },
+  {
+    "scenario": "guard-a-pre",
+    "ids": "022a/026(partial)"
+  },
+  {
+    "scenario": "guard-b-post",
+    "ids": "022b/026(partial)"
+  },
+  {
+    "scenario": "guard-b-pre",
+    "ids": "022b/026(partial)"
+  },
+  {
+    "scenario": "guard-c-post",
+    "ids": "022c"
+  },
+  {
+    "scenario": "guard-c-pre",
+    "ids": "022c"
+  },
+  {
+    "scenario": "guard-d-post",
+    "ids": "022d"
+  },
+  {
+    "scenario": "guard-d-pre",
+    "ids": "022d"
+  },
+  {
+    "scenario": "guard-e-post",
+    "ids": "022e"
+  },
+  {
+    "scenario": "guard-e-pre",
+    "ids": "022e"
+  },
+  {
+    "scenario": "guard-f-post",
+    "ids": "022f"
+  },
+  {
+    "scenario": "guard-f-pre",
+    "ids": "022f"
+  },
+  {
+    "scenario": "guard-g-post",
+    "ids": "022g"
+  },
+  {
+    "scenario": "guard-h-post",
+    "ids": "022h"
+  },
+  {
+    "scenario": "guard-h-pre",
+    "ids": "022h"
+  },
+  {
+    "scenario": "guard-i-post",
+    "ids": "022i"
+  },
+  {
+    "scenario": "guard-i-pre",
+    "ids": "022i"
+  },
+  {
+    "scenario": "guard-j-post",
+    "ids": "022j"
+  },
+  {
+    "scenario": "guard-j-pre",
+    "ids": "022j"
+  },
+  {
+    "scenario": "guard-k-post",
+    "ids": "022k"
+  },
+  {
+    "scenario": "guard-k-pre",
+    "ids": "022k"
+  },
+  {
+    "scenario": "guard-l-post",
+    "ids": "022l"
+  },
+  {
+    "scenario": "guard-m-post",
+    "ids": "022m"
+  },
+  {
+    "scenario": "guard-m-pre",
+    "ids": "022m"
+  },
+  {
+    "scenario": "guard-n-post",
+    "ids": "022n"
+  },
+  {
+    "scenario": "lock-sequential-rollover",
+    "ids": "004(partial)"
+  },
+  {
+    "scenario": "lock-failure-first",
+    "ids": "018a"
+  },
+  {
+    "scenario": "lock-reset-middle",
+    "ids": "018b"
+  },
+  {
+    "scenario": "lock-success-first",
+    "ids": "018c"
+  },
+  {
+    "scenario": "generation-aba",
+    "ids": "019a"
+  },
+  {
+    "scenario": "generation-removed",
+    "ids": "019b"
+  },
+  {
+    "scenario": "generation-appeared",
+    "ids": "020"
+  },
+  {
+    "scenario": "generation-unrelated",
+    "ids": "017(reissue)"
+  },
+  {
+    "scenario": "generation-lifecycle",
+    "ids": "023a"
+  },
+  {
+    "scenario": "generation-disable-totp",
+    "ids": "023b"
+  },
+  {
+    "scenario": "generation-disable-recovery",
+    "ids": "023c"
+  },
+  {
+    "scenario": "generation-limit-verify-near",
+    "ids": "024"
+  },
+  {
+    "scenario": "generation-limit-verify-max",
+    "ids": "024"
+  },
+  {
+    "scenario": "generation-limit-reissue-near",
+    "ids": "024"
+  },
+  {
+    "scenario": "generation-limit-reissue-max",
+    "ids": "024"
+  },
+  {
+    "scenario": "generation-limit-disable-totp-near",
+    "ids": "024"
+  },
+  {
+    "scenario": "generation-limit-disable-totp-max",
+    "ids": "024"
+  },
+  {
+    "scenario": "generation-limit-disable-recovery-near",
+    "ids": "024"
+  },
+  {
+    "scenario": "generation-limit-disable-recovery-max",
+    "ids": "024"
+  },
+  {
+    "scenario": "generation-max-consume",
+    "ids": "024"
+  },
+  {
+    "scenario": "retry-R-unchanged",
+    "ids": "025"
+  },
+  {
+    "scenario": "retry-R-fatal",
+    "ids": "025"
+  },
+  {
+    "scenario": "retry-R-reissue",
+    "ids": "025"
+  },
+  {
+    "scenario": "retry-R-locked",
+    "ids": "025"
+  },
+  {
+    "scenario": "retry-R-expiry",
+    "ids": "025/026f"
+  },
+  {
+    "scenario": "retry-R-expiry-deleted",
+    "ids": "025/026f(partial)"
+  },
+  {
+    "scenario": "expiry-R-before",
+    "ids": "026g(partial)"
+  },
+  {
+    "scenario": "retry-X-unchanged",
+    "ids": "025"
+  },
+  {
+    "scenario": "retry-X-fatal",
+    "ids": "025"
+  },
+  {
+    "scenario": "retry-X-reissue",
+    "ids": "025"
+  },
+  {
+    "scenario": "retry-X-locked",
+    "ids": "025"
+  },
+  {
+    "scenario": "retry-X-expiry",
+    "ids": "025/026f"
+  },
+  {
+    "scenario": "retry-X-expiry-deleted",
+    "ids": "025/026f(partial)"
+  },
+  {
+    "scenario": "expiry-X-before",
+    "ids": "026g(partial)"
+  },
+  {
+    "scenario": "retry-R-consumed",
+    "ids": "025"
+  },
+  {
+    "scenario": "expiry-R-equal",
+    "ids": "026d"
+  },
+  {
+    "scenario": "expiry-R-deleted",
+    "ids": "026e(partial)"
+  },
+  {
+    "scenario": "expiry-X-equal",
+    "ids": "026d"
+  },
+  {
+    "scenario": "expiry-X-deleted",
+    "ids": "026e(partial)"
+  },
+  {
+    "scenario": "expiry-TOTP-equal",
+    "ids": "026d"
+  },
+  {
+    "scenario": "expiry-TOTP-deleted",
+    "ids": "026e(partial)"
+  },
+  {
+    "scenario": "admission-before-read",
+    "ids": "008"
+  },
+  {
+    "scenario": "sqlite-contention-valid",
+    "ids": "016"
+  },
+  {
+    "scenario": "sqlite-contention-mixed",
+    "ids": "016"
+  },
+  {
+    "scenario": "sqlite-crash-success",
+    "ids": "016"
+  },
+  {
+    "scenario": "sqlite-crash-failure",
+    "ids": "016"
+  },
+  {
+    "scenario": "sqlite-restart-committed",
+    "ids": "006/016"
+  }
+]
