@@ -1766,3 +1766,11 @@ URLは格納しない。
 - 利用者OK、develop b47ba01479b480fe0c7989c1296e2832102d8e1f参照。試験専用foundation/固定profile・owner/DB/W・子handle/close/batch・8MiB遡及capture・状態oracle実装。既存harness mode互換、実PID/startId/close、capture異常停止。旧runner --foundation の安全6件明示接続・非接続拒否、145一覧・既存V04 6件・業務route/schema/migration/lockfile不変。選択時は該当実caseだけ登録、既定13件維持。非機密summaryを所有rootに記録。
 - 31先行単体assert/ID維持、15副ケース追加（U01-07/U02-06〜10/U03-09〜11/U04-06〜08/U05-08〜10）、計46件。合成Git checkout Linux Node v24.24.0 46/46 PASS、fail/cancel/skip/todo=0、対象foundation V8 Lines/Branches/Functions 100%閾値終了0。Istanbul4指標未測定。既存隔離Node31/33、S03-P/S03-aのみ既知環境 uv_interface_addresses 拒否、skip0、終了1。CLI 145/6一覧一致、未接続拒否、proof前提欠落時に単一case登録/前提NG。構文PASS。
 - 詳細仕様4.16.21・計画追記。Windows A-V02 46単体/Vitest 46・4指標100%、既存33/36（6対象）・129/17（7対象）・型検査待ち。実build/HTTP既存6＋新13はV03、HLDocS validator未実施。既受入維持、A/B〜E/I2/I3/I4・実DB移行/GC/公開未承認。
+
+
+### 21.78 GC-R01-I2-06-A-V02 Windows収集NG・互換修正（2026-12-30）
+
+- 利用者提示Windowsログ：対象 d30b648ecc835c0dbe801153c38b626447c73ffd、Node v24.15.0、pnpm 9.15.9。A-V02-01 Node単体46/46 PASS、fail/cancel/skip/todo=0、8031.8139 ms、exit 0。A-V02-02 Vitest 2.1.9 / Vite 5.4.21 は2 suitesとも収集時に Failed to load url sqlite (resolved id: sqlite) でNG（0 tests、exit 1）。A-V02-03〜07は未実施、Windows Istanbul 4指標未測定。提示ログによる判定で、保存ログの個別再検査なし。
+- 収集エラー対策：foundation本体とextra-casesの2本で新しいNode組込み node:sqlite を静的importせず、node:moduleのcreateRequire(import.meta.url)によりNode自身で読み込む。固定依存・46件のID/assert・Vitestのstatic target import・計測対象/4指標100%条件は変更しない。業務コード、schema、migration、lockfile不変。
+- 修正後合成Git checkout Linux Node v24.24.0：2本の構文確認PASS、46/46 PASS、fail/cancel/skip/todo=0、885.280127 ms、対象foundation V8 Lines/Branches/Functions各100%、exit 0。Vitest/Istanbul依存未導入のため、収集修正の実証と4指標はWindows再実行に委ねる。他のWindows回帰・型検査も未実施。
+- 修正commitのexact HEADでA-V02-01〜07を新しい専用Backups root/tempで再実行し、全条件を確認するまでA-V02未受入、A-V03実build/HTTP未実施。既受入維持、A/B〜E/I2/I3/I4・実DB移行/GC/公開未承認。HLDocS validator未実施。

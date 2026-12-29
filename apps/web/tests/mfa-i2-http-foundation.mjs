@@ -7,10 +7,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, realpath, readFile, readdir } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { DatabaseSync } from 'node:sqlite';
+import { createRequire } from 'node:module';
 import { checkLoginResponse } from './mfa-http-contract.mjs';
 import { checkRetryWrites } from './mfa-retry-oracle.mjs';
 import { createLogGuard } from './mfa-i2-log-guard.mjs';
+
+// Use native Node resolution: Vite 5 does not recognize the newer node:sqlite builtin.
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 
 const equal = (a,b,message) => assert.ok(isDeepStrictEqual(a,b),message);
 const variants=['normal','instrumented'];

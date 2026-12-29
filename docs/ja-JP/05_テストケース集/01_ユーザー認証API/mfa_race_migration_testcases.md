@@ -1046,6 +1046,14 @@ A-V01期待REDゲート受入PASS。実装未存在の先行試験到達のみ�
 A-V02実装済み、Windows GREEN/4指標/回帰確認待ち。既受入I1/I2-04/I2-05は維持、A全体/B〜E/I2/I3/I4・実DB移行/GC/公開未承認。
 
 
+#### 4.16.22 GC-R01-I2-06-A-V02 Windows収集NG・互換修正（2026-12-30）
+
+- 利用者提示Windowsログ：対象 d30b648ecc835c0dbe801153c38b626447c73ffd、Node v24.15.0、pnpm 9.15.9。A-V02-01 Node単体46/46 PASS、fail/cancel/skip/todo=0、8031.8139 ms、exit 0。A-V02-02 Vitest 2.1.9 / Vite 5.4.21 は2 suitesとも収集時に Failed to load url sqlite (resolved id: sqlite) でNG（0 tests、exit 1）。A-V02-03〜07は未実施、Windows Istanbul 4指標未測定。提示ログによる判定で、保存ログの個別再検査なし。
+- 収集エラー対策：foundation本体とextra-casesの2本で新しいNode組込み node:sqlite を静的importせず、node:moduleのcreateRequire(import.meta.url)によりNode自身で読み込む。固定依存・46件のID/assert・Vitestのstatic target import・計測対象/4指標100%条件は変更しない。業務コード、schema、migration、lockfile不変。
+- 修正後合成Git checkout Linux Node v24.24.0：2本の構文確認PASS、46/46 PASS、fail/cancel/skip/todo=0、885.280127 ms、対象foundation V8 Lines/Branches/Functions各100%、exit 0。Vitest/Istanbul依存未導入のため、収集修正の実証と4指標はWindows再実行に委ねる。他のWindows回帰・型検査も未実施。
+- 修正commitのexact HEADでA-V02-01〜07を新しい専用Backups root/tempで再実行し、全条件を確認するまでA-V02未受入、A-V03実build/HTTP未実施。既受入維持、A/B〜E/I2/I3/I4・実DB移行/GC/公開未承認。HLDocS validator未実施。
+
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

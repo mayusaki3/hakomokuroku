@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile, link } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
+import { createRequire } from 'node:module';
 import { backupRoot, repository, commit, loadUnitTarget } from './mfa-i2-http-foundation-test-support.mjs';
+
+// Use native Node resolution: Vite 5 does not recognize the newer node:sqlite builtin.
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 const prefix='MFA-RACE-027-I2-A-';
 const list=JSON.parse(await readFile(new URL('./fixtures-a-scenario-list.json',import.meta.url),'utf8'));
 
