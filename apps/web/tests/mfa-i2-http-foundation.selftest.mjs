@@ -1,6 +1,6 @@
 /** A real Next/SQLite acceptance suite. Only owned synthetic inputs are used. */
 import assert from 'node:assert/strict';
-import { before, after, test } from 'node:test';
+import { before, after, test as nodeTest } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -22,6 +22,22 @@ const equal = (a, b, label) => assert.ok(isDeepStrictEqual(a, b), label);
 const oldLogin = new Date('2026-01-01T00:00:00Z');
 const route = '/api/auth/login/totp';
 const safety = ['normal','mode-absent','wrong-secret','missing-secret','malformed-group','malformed-id'].map(x => 'safety-' + x);
+// The legacy runner delegates explicitly selected safety cases here. Default
+// node --test invocation still registers all 13 original acceptance cases.
+const cliArgs=process.argv.slice(2);
+let selectedIds=null;
+if(cliArgs.length) {
+  assert.ok(!cliArgs.includes('--list'),'Use the runner for scenario listing');
+  const {selectFoundationScenarios}=await import('./mfa-i2-http-foundation.mjs');
+  const inventory=JSON.parse(await readFile(new URL('./fixtures-a-scenario-list.json',import.meta.url),'utf8'));
+  const map={'safety-normal':'S07-A04','safety-mode-absent':'S07-A05','safety-wrong-secret':'S08-A08',
+    'safety-missing-secret':'S08-A09','safety-malformed-group':'S08-A10a','safety-malformed-id':'S08-A10b'};
+  selectedIds=new Set(selectFoundationScenarios(inventory,cliArgs).map(x=>prefix+map[x.scenario]));
+}
+function test(title,options,fn) {
+  if(selectedIds===null||selectedIds.has(title.split(':')[0])) nodeTest(title,options,fn);
+}
+
 let setup, beforeRepo, completed = false;
 const handles = new Set(), stopped = [];
 
@@ -92,6 +108,8 @@ async function prepare() {
     for (const v of [cfg.secret,cfg.totpKey]) core.register(v);
   }
   f.builds = await core.prepare();
+  // Also verify artifacts when CLI selection does not include S07-A01.
+  await verifyBuildSeparation({normalDir:join(normal.sourceDir,'apps/web/.next'),testDir:join(instrumented.sourceDir,'apps/web/.next')});
   for (const cfg of [normal,instrumented]) {
     const versions = f.builds[cfg.variant];
     assert.ok(versions?.pnpm==='9.15.9' && versions?.next==='14.2.5','Build version mismatch');
@@ -136,10 +154,21 @@ async function withChildren(f,specs,fn) {
     return await fn(...hs);
   } finally { for(const h of hs.reverse()) if(handles.has(h)) await stop(f,h); }
 }
+/** Save only non-secret lifecycle/scan evidence to the unique owned proof root. */
+async function saveSummary(f,summary) {
+  const evidence={commit,summary,lifecycle:await f.core.lifecycle()};
+  await writeFile(join(f.root,'foundation-summary.json'),JSON.stringify(evidence,null,2)+'\n',{flag:'wx'});
+}
 after(async () => {
   const f = owned ?? (setup && await setup);
   if(f) {
-    try { if(!completed) await f.core.finish(); }
+    try {
+      if(!completed) {
+        const summary=await f.core.finish();
+        await saveSummary(f,summary);
+        assert.ok(summary.pass,'Foundation cleanup or log capture failed');
+      }
+    }
     finally { for(const db of Object.values(f.dbs)) await db.$disconnect(); }
   }
   if(beforeRepo) assert.ok(await repoWitness()===beforeRepo,'Original repository changed');
@@ -398,6 +427,7 @@ test(prefix+'S08-A12: safe log summary and cleanup',{timeout},async()=>{
   assert.ok(positive.finish().pass===false,'Retrospective positive control missed');
   const summary=await f.core.finish();
   assert.ok(summary.pass===true&&summary.activeChildren===0&&Number.isSafeInteger(summary.runtimeChildren)&&summary.runtimeChildren>=stopped.length&&summary.closedStreams===summary.runtimeChildren*2&&summary.retainedBytes===0,'Unsafe finish summary');
+  await saveSummary(f,summary);
   completed=true;
   equal(await Promise.all([f.normal,f.instrumented].map(migration)),f.migrations,'Migration state changed');
   assert.ok(await repoWitness()===beforeRepo,'Original repository changed');

@@ -55,8 +55,8 @@ function failure(status) {
 }
 
 /** Each case loads the target before exercising it. Only exact absence is RED. */
-export function registerFoundationCases(test) {
-  const add=(id,title,fn)=>test(prefix+id+': '+title,async()=>fn(await loadUnitTarget()));
+export function registerFoundationCases(test, load=loadUnitTarget) {
+  const add=(id,title,fn)=>test(prefix+id+': '+title,async()=>fn(await load()));
   add('U01-01','normal all control environment omitted',m=>assert.deepEqual(m.selectProfile('normal','all-absent',cfg),{}));
   add('U01-02','normal mode omitted only',m=>{
     const expected=active('1');delete expected.MFA_RACE_TEST_MODE;
@@ -77,6 +77,14 @@ export function registerFoundationCases(test) {
     const p=m.selectProfile('normal','all-absent',cfg);
     assert.ok(keys.every(k=>!Object.hasOwn(p,k)));
     assert.ok(!Object.hasOwn(p,'DATABASE_URL'));
+  });
+
+  add('U01-07','actual runtime environment composition strips legacy control keys',m=>{
+    const base={...active('0'),DATABASE_URL:'file:owned',NODE_ENV:'production'};
+    const retained={DATABASE_URL:base.DATABASE_URL,NODE_ENV:'production'};
+    for(const [v,p] of [['normal','all-absent'],['normal','mode-absent'],['normal','enabled-looking'],['instrumented','enabled'],['instrumented','disabled']])
+      assert.deepEqual(m.applyControlProfile(base,v,p,cfg),{...retained,...m.selectProfile(v,p,cfg)});
+    assert.deepEqual(base,{...active('0'),...retained});
   });
 
   add('U02-01','independent owned handles and individual stop',async m=>{
@@ -228,4 +236,38 @@ export function registerFoundationCases(test) {
     const x=failure(400);x.after.user.recoveryCodes=[];await assert.rejects(async()=>m.checkRecoveryTransition(x));
     const d=failure(403);d.after.attempt.failCount++;await assert.rejects(async()=>m.checkRecoveryTransition(d));
   });
+  add('U05-08','prior committed rows and unrelated challenge remain unchanged',async m=>{
+    const s=success();
+    const existing=structuredClone(s.after);
+    existing.sessions[0].id='older-session';existing.devices[0].deviceId='older-device';existing.prefixes[0].prefix='older-prefix';
+    for(const key of ['sessions','devices','prefixes']) {
+      s.before[key]=existing[key];s.after[key]=[...existing[key],...s.after[key]];
+    }
+    const other={...s.before.challenges[0],id:'other',used:false};
+    s.before.challenges.push(other);s.after.challenges.push(other);
+    await m.checkRecoveryTransition(s);
+    s.after.sessions[0]={...s.after.sessions[0],revokedAt:new Date()};await assert.rejects(async()=>m.checkRecoveryTransition(s));
+  });
+  add('U05-09','witness identity, count, and no-witness rejection paths',async m=>{
+    for(const status of [400,403]) {
+      const x=failure(status);x.witness=null;await m.checkRecoveryTransition(x);
+    }
+    const f=failure(400);f.witness[0].newCount=8;await assert.rejects(async()=>m.checkRecoveryTransition(f));
+    const successWrong=success();successWrong.witness[1].entityId='wrong';await assert.rejects(async()=>m.checkRecoveryTransition(successWrong));
+    const wrongFailure=failure(400);wrongFailure.witness[0].entityId='wrong';await assert.rejects(async()=>m.checkRecoveryTransition(wrongFailure));
+    const wrongReset=success();wrongReset.witness[2].entityId='wrong';await assert.rejects(async()=>m.checkRecoveryTransition(wrongReset));
+    const denied=failure(403);denied.witness=[{operation:'counter_update'}];await assert.rejects(async()=>m.checkRecoveryTransition(denied));
+    const unsupported=failure(400);unsupported.status=500;await assert.rejects(async()=>m.checkRecoveryTransition(unsupported));
+  });
+  add('U05-10','boolean guard negatives and exact timestamp bounds',async m=>{
+    for(const mutate of [s=>s.before.user.recoveryCodes=[],s=>s.before.challenges[0].used=true,
+      s=>s.after.user.lastLoginAt=new Date(s.startAt-1),s=>s.after.user.lastLoginAt=new Date(s.endAt+1),
+      s=>s.after.sessions[0].userId='other',s=>s.after.devices[0].userId='other',s=>s.after.prefixes[0].userId='other',
+      s=>s.after.devices[0].deviceId='other',s=>s.after.prefixes[0].deviceId='other',
+      s=>s.after.sessions[0].expiresAt=new Date(s.endAt+2592000001),s=>s.after.challenges=[],
+      s=>s.after.attempt.userId='wrong',s=>s.after.user.id='wrong']) {
+      const s=success();mutate(s);await assert.rejects(async()=>m.checkRecoveryTransition(s));
+    }
+  });
+
 }

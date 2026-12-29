@@ -5,6 +5,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
+import { randomUUID } from 'node:crypto';
 import { lstat, realpath, readFile, mkdir, writeFile } from 'node:fs/promises';
 import { resolve, relative, join, isAbsolute, basename } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -91,20 +92,28 @@ async function environment(cfg, mode, build) {
 }
 
 /** Spawn one owned process; collect stdout/stderr privately as byte chunks. */
-function launch(command, args, cwd, env, observe, ipc = false) {
+function launch(command, args, cwd, env, observe, ipc = false, runtime = false) {
   const child = spawn(command, args, { cwd, env, windowsHide: true,
     detached: !WINDOWS, stdio: ['ignore', 'pipe', 'pipe', ...(ipc ? ['ipc'] : [])] });
   let tail = '', failed = false, ended = false;
+  // A capture failure must stop the owned runtime, not merely truncate its log.
+  const capture = (stream, chunk) => {
+    try { observe(stream, chunk); }
+    catch { failed = true; if (runtime) void terminate(proc).catch(() => {}); }
+  };
   child.stdout.on('data', chunk => {
-    try { observe('stdout', chunk); } catch { failed = true; }
+    capture('stdout', chunk);
     tail = (tail + chunk.toString('utf8')).slice(-8192);
   });
-  child.stderr.on('data', chunk => { try { observe('stderr', chunk); } catch { failed = true; } });
+  child.stderr.on('data', chunk => capture('stderr', chunk));
   child.on('error', () => { failed = true; });
   const closed = new Promise(ok => child.once('close', (code, signal) => {
-    ended = true; ok({ code, signal });
+    ended = true;
+    if (runtime) tail = '';
+    ok({ code, signal });
   }));
-  return { child, closed, tail: () => tail, failed: () => failed, ended: () => ended };
+  const proc = { child, closed, tail: () => tail, failed: () => failed, ended: () => ended };
+  return proc;
 }
 
 /** A timer does not cancel the process; caller must terminate on failure. */
@@ -118,7 +127,12 @@ async function bounded(promise, ms, label) {
 }
 
 /** Terminate only our still-live child/process tree; wait for captured streams. */
-async function terminate(proc) {
+function terminate(proc) {
+  // Share termination for an observer failure racing with caller cleanup.
+  proc.termination ??= terminateOnce(proc);
+  return proc.termination;
+}
+async function terminateOnce(proc) {
   const child = proc.child;
   if (!proc.ended() && child.pid && child.exitCode === null && child.signalCode === null) {
     if (WINDOWS) {
@@ -200,21 +214,34 @@ async function waitReady(proc, ready) {
   if (proc.ended() || proc.failed()) throw new Error('Owned server not running');
 }
 
+/** Publish real child evidence without exposing the process object or its log. */
+function runtimeIdentity(cfg, proc) {
+  const identity = Object.freeze({ pid: proc.child.pid, startId: randomUUID(), closed: proc.closed });
+  if (cfg.onRuntime) cfg.onRuntime(identity);
+  return identity;
+}
+
 /** Standard Next start; no test listener/bridge in the normal child. */
 async function normalServer(cfg, env) {
   const port = await portForNext();
   const web = join(cfg.sourceDir, 'apps/web');
   const proc = launch(process.execPath, [join(web, 'node_modules/next/dist/bin/next'),
-    'start', '--hostname', PORT_HOST, '--port', String(port)], web, env, cfg.observe);
-  try { await waitReady(proc, () => /Ready in/i.test(proc.tail())); }
+    'start', '--hostname', PORT_HOST, '--port', String(port)], web, env, cfg.observe, false, true);
+  let identity;
+  try { identity = runtimeIdentity(cfg, proc); await waitReady(proc, () => /Ready in/i.test(proc.tail())); }
   catch (error) { await terminate(proc); throw error; }
-  return { port, async stop() { await terminate(proc); return { exited: proc.ended() }; } };
+  return { ...identity, port, async stop() {
+    if (proc.ended()) throw new Error('Owned runtime exited before requested stop');
+    await terminate(proc);
+    if (proc.failed()) throw new Error('Owned runtime capture failed');
+    return { exited: proc.ended() };
+  } };
 }
 
 /** Private IPC replies from the dedicated child; never return tokens or secrets. */
 async function testServer(cfg, env) {
   const web = join(cfg.sourceDir, 'apps/web');
-  const proc = launch(process.execPath, [join(web, 'tests/mfa-i2-test-server.mjs')], web, env, cfg.observe, true);
+  const proc = launch(process.execPath, [join(web, 'tests/mfa-i2-test-server.mjs')], web, env, cfg.observe, true, true);
   let port, sequence = 0, stopped = false;
   const pending = new Map();
   proc.child.on('message', message => {
@@ -230,10 +257,11 @@ async function testServer(cfg, env) {
       }), 15000, 'Private IPC timeout');
     } finally { pending.delete(id); }
   }
-  try { await waitReady(proc, () => port !== undefined); }
+  let identity;
+  try { identity = runtimeIdentity(cfg, proc); await waitReady(proc, () => port !== undefined); }
   catch (error) { await terminate(proc); throw error; }
   return {
-    port,
+    ...identity, port,
     async status() {
       const result = await ask('status');
       if (!Number.isSafeInteger(result.activeCapabilities) || result.activeCapabilities < 0) throw new Error('Invalid status');
@@ -255,8 +283,18 @@ async function testServer(cfg, env) {
 
 /** Run only an owned built tree, binding loopback and never the service DB. */
 export async function startServer(cfg) {
-  if (!['0', '1'].includes(cfg.mode)) throw new Error('Invalid proof mode');
+  // V04 mode API is unchanged. The new path accepts only named profiles, never
+  // an environment map, and cannot mix legacy mode with a named profile.
+  const named = Object.hasOwn(cfg, 'profile');
+  if ((!named && !['0', '1'].includes(cfg.mode)) ||
+      (named && (Object.hasOwn(cfg, 'mode') || Object.hasOwn(cfg, 'env'))) ||
+      (cfg.onRuntime !== undefined && typeof cfg.onRuntime !== 'function')) throw new Error('Invalid proof mode');
   await validate(cfg, true);
-  const env = { ...await environment(cfg, cfg.mode, false), NODE_ENV: 'production' };
+  await canonical(join(cfg.sourceDir, 'apps/web/.next/BUILD_ID'), false);
+  let env = { ...await environment(cfg, named ? '0' : cfg.mode, false), NODE_ENV: 'production' };
+  if (named) {
+    const { applyControlProfile } = await import('./mfa-i2-http-foundation.mjs');
+    env = applyControlProfile(env, cfg.variant, cfg.profile, cfg);
+  }
   return cfg.variant === 'normal' ? normalServer(cfg, env) : testServer(cfg, env);
 }

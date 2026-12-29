@@ -1031,6 +1031,21 @@ A-V01 Windows RED確認待ち。次のA-V02は結果受領・承認後。I1/I2-0
 A-V01期待REDゲート受入PASS。実装未存在の先行試験到達のみを証明し、認証成功・実build/HTTP・単体GREEN/coverageは未証明。次は承認後A-V02：固定profile/所有child/共有試験DB別通常DB/ログcapture/安全6選択/状態oracleを実装、既存assert・145一覧・V04契約を維持し、31件GREEN・対象4指標100%・既存33/36および129/17回帰・型検査を確認する。実HTTP13件と既存6件の再検証はA-V03。HLDocS validator未実施、A全体/B〜E/I2/I3/I4・実DB移行/GC/公開未承認。
 
 
+
+#### 4.16.21 GC-R01-I2-06-A-V02 実装・限定単体GREEN（2026-12-30）
+
+承認済み4.16.18〜20、develop b47ba01479b480fe0c7989c1296e2832102d8e1fを正本として実装。業務route、adapter/gate/files/DB schema・migration・lockfile、145一覧、既存V04境界6件は変更しない。
+
+- 試験専用 mfa-i2-http-foundation.mjs：固定profileと実spawn環境への適用、canonical owner/source/DB・marker・鍵分離、build/migrate各1回の管理、試験DBのみ既存W SQL適用、private handle registry・個別stop/status/batch rollback/restart、独立streamの8 MiB bounded runtime capture（後登録のexact-byte照合、超過fail、最終破棄）、HTTP/DB状態/Cookie/Session/Device/Prefix/確定W oracle。既存HTTP/retry契約を再利用し、独立runnerのassertを維持。
+- mfa-i2-next-harness.mjs：V04 mode 0/1契約互換のまま、任意envなし固定profileを適用、実child PID/startId/close Promiseをprivate callbackで公開、BUILD_ID前提検査、捕捉異常時は当該所有childを停止、stop前の予期せぬexitは不合格。実子/OS/Next/build動作はV03で測定する。通常appからは試験専用コードをimportしない。
+- 旧snapshot runnerの --foundation は旧tmpdir/DB/起動前に分岐し、--list は既存145のうち安全6を選択。--scenario= は接続済み安全名のみ、未接続は FOUNDATION_SCENARIO_NOT_CONNECTED。実行時は明示選択したA自己検証の実caseだけを登録し、skipや旧経路fallbackで合格させない。未指定時の13件は不変。各実検証はexact HEAD・所有Backups rootを要求、全子終了後の非機密 foundation-summary.json（commit/scan結果/子PID・port・startId・ready/close証拠）を所有rootへ保存。部分起動失敗・通常artifact分離・独立DB検査を保持。
+- 原先行31件のassert/IDを保持（Vitest側はstatic target importでIstanbul計測、Node側はexact-target preflightを維持）。カバレッジ・追加責務の副ケース15件：U01-07（実spawn環境合成）、U02-06〜10（batch/status/stop/異常close・登録）、U03-09〜11（buffer copy・late/build漏洩）、U04-06〜08（一覧/DB/marker/criteria負対照）、U05-08〜10（既存確定行保持・W/HTTP/state負対照）。合計46件（既存31＋追加15、Node/Vitest共有、2 specs）。
+- 合成Git checkout Linux Node v24.24.0：46/46 PASS、fail/cancel/skip/todo=0、Node V8対象 mfa-i2-http-foundation.mjs のLines/Branches/Functions各100%（閾値100、終了0）。これはIstanbul Statementsを含む4指標の実測ではない。既存Node隔離33件：31 PASS、S03-P/S03-aの2件は既知の環境 uv_interface_addresses 拒否、skip 0、終了1。実コードの回帰NGかどうかはWindowsで判定する。CLI定義145件/固定6件一致、未接続拒否、proof root/commit欠落時のsafety-normal単一登録・前提NGを確認。実build/HTTP未実行。構文確認PASS。
+- Windows A-V02受入条件：新規Node 46/46、Vitest 2 suites 46/46、対象foundationのIstanbul Stmts/Branches/Funcs/Linesすべて100%。既存Node33/33、2 Vitest suites36/36と既存6対象100%、I1回帰9 suites129/129・既存7対象100%・既存所有SQLite17/17（1反復）・tsc --noEmit --incremental false終了0。すべて実測まで未受入。専用Backups/hakomokuroku/GC-R01-I2-06-A-V02/<一意root>にtemp/coverage/log、環境復元、exact HEAD明記。実build/HTTP・V04 6件＋A13件はV03。HLDocS validator未実施。
+
+A-V02実装済み、Windows GREEN/4指標/回帰確認待ち。既受入I1/I2-04/I2-05は維持、A全体/B〜E/I2/I3/I4・実DB移行/GC/公開未承認。
+
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

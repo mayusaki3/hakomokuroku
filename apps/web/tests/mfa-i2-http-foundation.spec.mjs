@@ -1,4 +1,6 @@
-/** Reuse numbered unit cases for Vitest/Istanbul GREEN. */
+/** Shared numbered contracts, with static target import for Istanbul instrumentation. */
 import { test } from 'vitest';
+import * as target from './mfa-i2-http-foundation.mjs';
+import { preflight, requireTarget } from './mfa-i2-http-foundation-test-support.mjs';
 import { registerFoundationCases } from './mfa-i2-http-foundation-cases.mjs';
-registerFoundationCases(test);
+registerFoundationCases(test,async()=>{await preflight();await requireTarget();return target;});

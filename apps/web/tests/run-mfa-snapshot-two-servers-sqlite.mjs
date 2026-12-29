@@ -137,6 +137,28 @@ const scenarios = [
   { name: 'sqlite-restart-committed', ids: '006/016', kind: 'restart-committed' },
 ];
 const args = process.argv.slice(2);
+// A connects only the six safety cases. Dispatch before the legacy tmpdir,
+// datasource, Prisma Client, or server startup is reached.
+if (args.includes('--foundation')) {
+  const { selectFoundationScenarios } = await import('./mfa-i2-http-foundation.mjs');
+  const selection = selectFoundationScenarios(scenarios.map(s => ({scenario:s.name,ids:s.ids})), args);
+  if (args.includes('--list')) {
+    console.log(JSON.stringify(selection,null,2));
+    process.exit(0);
+  }
+  // The direct node:test entry registers exactly the selected real cases.
+  // Its preflight requires the original checkout's exact HEAD and Backups.
+  const allowed = new Set(['path','pathext','systemroot','windir','comspec','home','userprofile','appdata',
+    'localappdata','programdata','programfiles','programfiles(x86)','programw6432','systemdrive','corepack_home',
+    'pnpm_home','lang','lc_all','http_proxy','https_proxy','no_proxy','all_proxy','ssl_cert_file','ssl_cert_dir',
+    'node_extra_ca_certs','temp','tmp','tmpdir','mfa_i2_proof_root','mfa_i2_proof_commit']);
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k])=>allowed.has(k.toLowerCase())));
+  const run = spawnSync(process.execPath,[join(root,'tests/mfa-i2-http-foundation.selftest.mjs'),...args],
+    {cwd:resolve(root,'../..'),env,stdio:'inherit',windowsHide:true,timeout:30*60*1000});
+  if (run.error || run.status === null) throw new Error('Foundation verification child failed');
+  process.exit(run.status);
+}
+
 const repeatArg = args.find(arg => arg.startsWith('--repeat='));
 const repeat = repeatArg ? Number(repeatArg.slice('--repeat='.length)) : 1;
 const withoutWitness = args.includes('--without-witness');

@@ -1759,3 +1759,10 @@ URLは格納しない。
 
 - 利用者提示ログ、checkout c4cdb18783be50727fbd25a8d376151fcd08be82、Node v24.15.0、pnpm 9.15.9。UNIT 31/31期待RED・exit 1・4329.2746 ms、FOUNDATION 13/13期待RED・exit 1・888.399 ms。双方pass/cancel/skip/todo=0。44 ID一致/重複なし、全errorは TARGET_NOT_IMPLEMENTED: mfa-i2-http-foundation.mjs のみ。両Expected RED PASSおよび最終PASS確認。証跡Backups/hakomokuroku/GC-R01-I2-06-A-V01/20261230-034443-039（UNIT-red.log、FOUNDATION-red.log、temp）。保存資材の個別再検査なし。
 - 詳細仕様4.16.20・計画に追記。A-V01期待REDゲートPASS。対象未存在の先行テスト到達を証明、実build/HTTP・認証成功・GREEN/coverageは未証明。次は承認後A-V02基盤実装、31単体GREEN/4指標100%・既存33/36および129/17・型検査、A-V03両実build/既存6+追加13。既存受入維持、A/I2全体/B〜E/I3/I4・実DB移行/GC/公開未承認。HLDocS validator未実施。本更新は記録のみ。
+
+
+### 21.77 GC-R01-I2-06-A-V02 基盤実装・限定単体GREEN（2026-12-30）
+
+- 利用者OK、develop b47ba01479b480fe0c7989c1296e2832102d8e1f参照。試験専用foundation/固定profile・owner/DB/W・子handle/close/batch・8MiB遡及capture・状態oracle実装。既存harness mode互換、実PID/startId/close、capture異常停止。旧runner --foundation の安全6件明示接続・非接続拒否、145一覧・既存V04 6件・業務route/schema/migration/lockfile不変。選択時は該当実caseだけ登録、既定13件維持。非機密summaryを所有rootに記録。
+- 31先行単体assert/ID維持、15副ケース追加（U01-07/U02-06〜10/U03-09〜11/U04-06〜08/U05-08〜10）、計46件。合成Git checkout Linux Node v24.24.0 46/46 PASS、fail/cancel/skip/todo=0、対象foundation V8 Lines/Branches/Functions 100%閾値終了0。Istanbul4指標未測定。既存隔離Node31/33、S03-P/S03-aのみ既知環境 uv_interface_addresses 拒否、skip0、終了1。CLI 145/6一覧一致、未接続拒否、proof前提欠落時に単一case登録/前提NG。構文PASS。
+- 詳細仕様4.16.21・計画追記。Windows A-V02 46単体/Vitest 46・4指標100%、既存33/36（6対象）・129/17（7対象）・型検査待ち。実build/HTTP既存6＋新13はV03、HLDocS validator未実施。既受入維持、A/B〜E/I2/I3/I4・実DB移行/GC/公開未承認。
