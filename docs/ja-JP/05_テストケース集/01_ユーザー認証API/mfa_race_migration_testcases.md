@@ -1016,6 +1016,21 @@ develop adfc5ea0f4fb12844239ee7bce405eeb7fc11d1f（4.16.18承認済み）から�
 A-V01 Windows RED確認待ち。次のA-V02は結果受領・承認後。I1/I2-04/I2-05既受入維持、A受入/B〜E/I2全体/I3/I4・実DB移行/GC/公開未承認。
 
 
+
+#### 4.16.20 GC-R01-I2-06-A-V01 Windows期待RED受入（2026-12-30）
+
+利用者提示Windows PowerShellログに基づく。対象checkout c4cdb18783be50727fbd25a8d376151fcd08be82、Node v24.15.0、pnpm 9.15.9。専用Backups root/temp指定下で独立2実行。
+
+| suite | tests | pass | fail | cancel/skip/todo | exit | 期待RED | 判定 |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | --- |
+| UNIT | 31 | 0 | 31 | 0/0/0 | 1 | 31 | PASS |
+| FOUNDATION | 13 | 0 | 13 | 0/0/0 | 1 | 13 | PASS |
+
+全44件のIDは4.16.18〜19の定義と一致し重複なし。全error行は TARGET_NOT_IMPLEMENTED: mfa-i2-http-foundation.mjs のみ。UNIT 4329.2746 ms、FOUNDATION 888.399 ms。両Expected RED PASS、最終 GC-R01-I2-06-A-V01: PASS を確認。証跡：Backups/hakomokuroku/GC-R01-I2-06-A-V01/20261230-034443-039（UNIT-red.log、FOUNDATION-red.log、temp）。ログ提示による判定であり、保存先の個別ファイルは未検査。
+
+A-V01期待REDゲート受入PASS。実装未存在の先行試験到達のみを証明し、認証成功・実build/HTTP・単体GREEN/coverageは未証明。次は承認後A-V02：固定profile/所有child/共有試験DB別通常DB/ログcapture/安全6選択/状態oracleを実装、既存assert・145一覧・V04契約を維持し、31件GREEN・対象4指標100%・既存33/36および129/17回帰・型検査を確認する。実HTTP13件と既存6件の再検証はA-V03。HLDocS validator未実施、A全体/B〜E/I2/I3/I4・実DB移行/GC/公開未承認。
+
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

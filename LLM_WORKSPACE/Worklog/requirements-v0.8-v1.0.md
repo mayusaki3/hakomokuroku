@@ -1753,3 +1753,9 @@ URLは格納しない。
 - 利用者OK、develop adfc5ea0f4fb12844239ee7bce405eeb7fc11d1fを参照。新規foundation実基盤13件、単体U01-01〜06/U02-01〜05/U03-01〜08/U04-01〜05/U05-01〜07の31件、Node/Vitest共有登録、exact HEAD/root/target確認、元runner145 name/ids固定snapshotを追加。A実装・既存V04/認証/DB/schema/runner変更なし。
 - 4.16.19と試験計画に、固定profile/所有handle/後登録exact-byte捕捉/実DB・HTTP/Cookie/Device/Prefix/W/CLI・startup部分失敗cleanupの試験契約、実基盤13＋単体31の期待RED条件を記録。合成Git checkout Linux Node v24.24.0で新規.mjs 5本構文OK、Node各終了1、TARGET_NOT_IMPLEMENTED 13/31（failも同数、その他0）。未追跡target負対照31件は期待RED marker 0。
 - Windows exact HEAD RED実測待ち（専用Backups root/temp、2ログ保持）。実build/HTTP/対象coverage/既存回帰の再計測・HLDocS validator未実施。A-V02実装はRED受領/承認後。既受入I1/I2-04/I2-05維持、A/B〜E/I2全体/I3/I4・実サービスDB移行/GC/公開未承認。
+
+
+### 21.76 GC-R01-I2-06-A-V01 Windows期待RED受入PASS（2026-12-30）
+
+- 利用者提示ログ、checkout c4cdb18783be50727fbd25a8d376151fcd08be82、Node v24.15.0、pnpm 9.15.9。UNIT 31/31期待RED・exit 1・4329.2746 ms、FOUNDATION 13/13期待RED・exit 1・888.399 ms。双方pass/cancel/skip/todo=0。44 ID一致/重複なし、全errorは TARGET_NOT_IMPLEMENTED: mfa-i2-http-foundation.mjs のみ。両Expected RED PASSおよび最終PASS確認。証跡Backups/hakomokuroku/GC-R01-I2-06-A-V01/20261230-034443-039（UNIT-red.log、FOUNDATION-red.log、temp）。保存資材の個別再検査なし。
+- 詳細仕様4.16.20・計画に追記。A-V01期待REDゲートPASS。対象未存在の先行テスト到達を証明、実build/HTTP・認証成功・GREEN/coverageは未証明。次は承認後A-V02基盤実装、31単体GREEN/4指標100%・既存33/36および129/17・型検査、A-V03両実build/既存6+追加13。既存受入維持、A/I2全体/B〜E/I3/I4・実DB移行/GC/公開未承認。HLDocS validator未実施。本更新は記録のみ。
