@@ -6,10 +6,12 @@ import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { backupRoot, repository, commit, loadUnitTarget } from './mfa-i2-http-foundation-test-support.mjs';
 
-// Use native Node resolution: Vite 5 does not recognize the newer node:sqlite builtin.
-const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 const prefix='MFA-RACE-027-I2-A-';
 const list=JSON.parse(await readFile(new URL('./fixtures-a-scenario-list.json',import.meta.url),'utf8'));
+
+// Read the fixture before native SQLite loading to initialize asynchronous file I/O first.
+// Use native Node resolution: Vite 5 does not recognize the newer node:sqlite builtin.
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 
 /** Build a wholly owned synthetic root. No migrations or application source are run. */
 async function withPair(fn) {

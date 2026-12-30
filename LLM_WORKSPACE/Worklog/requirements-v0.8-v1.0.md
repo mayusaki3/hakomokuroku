@@ -1774,3 +1774,11 @@ URLは格納しない。
 - 収集エラー対策：foundation本体とextra-casesの2本で新しいNode組込み node:sqlite を静的importせず、node:moduleのcreateRequire(import.meta.url)によりNode自身で読み込む。固定依存・46件のID/assert・Vitestのstatic target import・計測対象/4指標100%条件は変更しない。業務コード、schema、migration、lockfile不変。
 - 修正後合成Git checkout Linux Node v24.24.0：2本の構文確認PASS、46/46 PASS、fail/cancel/skip/todo=0、885.280127 ms、対象foundation V8 Lines/Branches/Functions各100%、exit 0。Vitest/Istanbul依存未導入のため、収集修正の実証と4指標はWindows再実行に委ねる。他のWindows回帰・型検査も未実施。
 - 修正commitのexact HEADでA-V02-01〜07を新しい専用Backups root/tempで再実行し、全条件を確認するまでA-V02未受入、A-V03実build/HTTP未実施。既受入維持、A/B〜E/I2/I3/I4・実DB移行/GC/公開未承認。HLDocS validator未実施。
+
+
+### 21.79 GC-R01-I2-06-A-V02-D01〜D06 Windows停止診断・初期化順序対策（2026-12-31）
+
+- 利用者提示ログ、対象 11c8a17f3f247818f132003c5f83c918ba16f349、Windows Node v24.15.0 / pnpm 9.15.9 / Vitest 2.1.9。A-V02-01再実行46/46 PASS、7301.1988 ms、exit 0、A-V02-02はRUN/Istanbul表示後に結果なし（Ctrl+Cで中断）。A-V02-03〜07未実施、Istanbul 4指標未測定。
+- D01 (20261230-085056-770)：新規2 specs・coverageなしでも結果なし、利用者90秒後中断確認。D02 (20261230-085442-932)：既存 mfa-event-schema.spec.ts 5/5 PASS、501 ms、exit 0。D03 (20261230-214900-547)：新規2 specs・不一致testNamePatternによる収集のみ、RUN後結果/exitなし。D04 (20261230-225516-749)：診断専用test内でnative SQLite load PASS、直後の非同期fixture read STARTから結果なし。D05 (20261231-002332-755)：同一fixtureのsync/async read→native SQLite load→sync/async read全5診断点PASS、1 test 1/1、437 ms、exit 0。証跡は Backups/hakomokuroku/GC-R01-I2-06-A-V02-D01〜D05 の各時刻root/vitest.log、診断ソースはD04/D05の各root。提示ログに基づき、保存物の個別再検査なし。Istanbul単独原因とは考えにくく、初回非同期I/Oとnative SQLiteの初期化順序の関与を推定（根本原因・再現性は未確定）。
+- 利用者OK（A案）。D06暫定対策として foundation本体/extra-cases の既存fixture非同期readをnative SQLite createRequireより前に配置。既存46件・ID/assert・static target import・4指標100%条件・固定依存、業務コード/schema/migration/lockfileは変更なし。共通Vitest設定にwarmupを追加しない。
+- 修正後合成Git checkout Linux Node v24.24.0：2本構文PASS、46/46 PASS、fail/cancel/skip/todo=0、645.465039 ms、対象foundation V8 Lines/Branches/Functions各100%、exit 0。Windows Vitest/Istanbul未検証（ローカル依存なし）。D06ではexact新HEAD・新規専用root/temp・coverageなしの新規2 specsで46/46・終了0を確認する。90秒進展なしなら中断、NG記録。D06 PASS後も正式A-V02-01〜07再実行と4指標100%・回帰・型検査が必須。A-V02/A-V03以降未受入、既受入維持、HLDocS validator未実施。

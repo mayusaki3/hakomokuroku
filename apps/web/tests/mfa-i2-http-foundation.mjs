@@ -12,14 +12,15 @@ import { checkLoginResponse } from './mfa-http-contract.mjs';
 import { checkRetryWrites } from './mfa-retry-oracle.mjs';
 import { createLogGuard } from './mfa-i2-log-guard.mjs';
 
-// Use native Node resolution: Vite 5 does not recognize the newer node:sqlite builtin.
-const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
-
 const equal = (a,b,message) => assert.ok(isDeepStrictEqual(a,b),message);
 const variants=['normal','instrumented'];
 const profiles={normal:['all-absent','mode-absent','enabled-looking'],instrumented:['enabled','disabled']};
 const maxCapture=8*1024*1024;
 const expectedInventory=JSON.parse(await readFile(new URL('./fixtures-a-scenario-list.json',import.meta.url),'utf8'));
+
+// Read the fixture before native SQLite loading to initialize asynchronous file I/O first.
+// Use native Node resolution: Vite 5 does not recognize the newer node:sqlite builtin.
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 const safetyNames=['normal','mode-absent','wrong-secret','missing-secret','malformed-group','malformed-id'].map(x=>'safety-'+x);
 const witnessNames=['_MfaRaceWitness','_MfaRaceWitness_challenge_claim','_MfaRaceWitness_counter_delete',
   '_MfaRaceWitness_counter_insert','_MfaRaceWitness_counter_update','_MfaRaceWitness_session_insert'];
