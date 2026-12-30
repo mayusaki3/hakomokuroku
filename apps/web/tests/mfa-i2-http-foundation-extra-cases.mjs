@@ -1,17 +1,15 @@
 /** Additional unit contracts for orchestration and boundary branches; no real child or service. */
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile, link } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { backupRoot, repository, commit, loadUnitTarget } from './mfa-i2-http-foundation-test-support.mjs';
 
 const prefix='MFA-RACE-027-I2-A-';
-const list=JSON.parse(await readFile(new URL('./fixtures-a-scenario-list.json',import.meta.url),'utf8'));
-
-// Read the fixture before native SQLite loading to initialize asynchronous file I/O first.
-// Use native Node resolution: Vite 5 does not recognize the newer node:sqlite builtin.
-const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
+// Load the fixed inventory synchronously during module collection; no pending I/O.
+const list=JSON.parse(readFileSync(new URL('./fixtures-a-scenario-list.json',import.meta.url),'utf8'));
 
 /** Build a wholly owned synthetic root. No migrations or application source are run. */
 async function withPair(fn) {
@@ -34,6 +32,8 @@ async function withPair(fn) {
 
 /** Minimal real SQLite schema permits installation of the exact witness fixture. */
 function makeDb(cfg) {
+  // Defer native SQLite loading until owned DB access; bypass Vite 5 builtin resolution.
+  const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
   const db=new DatabaseSync(join(cfg.ownerRoot,'isolated.db'));
   try {db.exec('CREATE TABLE MfaLoginAttempt(userId TEXT, failCount INTEGER, lockedUntil DATETIME); CREATE TABLE LoginChallenge(id TEXT,userId TEXT,used INTEGER); CREATE TABLE AuthSession(id TEXT,userId TEXT)');}
   finally {db.close();}

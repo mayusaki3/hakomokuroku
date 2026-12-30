@@ -1062,6 +1062,14 @@ A-V02実装済み、Windows GREEN/4指標/回帰確認待ち。既受入I1/I2-04
 - 修正後合成Git checkout Linux Node v24.24.0：2本構文PASS、46/46 PASS、fail/cancel/skip/todo=0、645.465039 ms、対象foundation V8 Lines/Branches/Functions各100%、exit 0。Windows Vitest/Istanbul未検証（ローカル依存なし）。D06ではexact新HEAD・新規専用root/temp・coverageなしの新規2 specsで46/46・終了0を確認する。90秒進展なしなら中断、NG記録。D06 PASS後も正式A-V02-01〜07再実行と4指標100%・回帰・型検査が必須。A-V02/A-V03以降未受入、既受入維持、HLDocS validator未実施。
 
 
+#### 4.16.24 GC-R01-I2-06-A-V02-D06〜D09 Windows停止診断・初期化同期化（2026-12-31）
+
+- 利用者提示Windowsログ、対象 642a79118b0454919efd6c39f62fa9c93dad896d。D06 (20261231-003019-188) は初期化順序変更後も新規2 Vitest specs・coverageなしでRUN後結果/exitなし。D07 (20261231-004345-935) はmax/minWorkers=1・file parallelismなしでも同様。D08 (20261231-075407-002) は診断専用specの D08-01: Top-level fixture read START 後に結果/exitなし、後続module import/SQLite/登録へ未到達。TRACE見出し後に内容の提示なし。証跡 Backups/hakomokuroku/GC-R01-I2-06-A-V02-D06〜D08 の各時刻root/vitest.log、D08診断ソース/trace.log（保存物の個別再検査なし）。
+- D05のtest callback内非同期read成功に対し、D08のmodule collection時非同期readはSQLite load前にも停止。D06の順序変更だけでは不十分、単一worker化も不成立。module初期化の非同期I/Oが有力な停止箇所、内部根本原因は未確定。
+- 利用者OK。D09は固定145件fixture inventoryのmodule初期化readのみ、foundation本体・basic cases・extra cases 3本でreadFileSyncへ変更。SQLite native createRequireは本体installWitness内（SQL非同期read後）、extra makeDb内（所有fixture準備後）まで遅延、module scopeのSQLite loadを撤去。既存非同期処理/46件ID/assert/静的target import/4指標100%条件/固定依存を維持、業務コード/schema/migration/lockfile不変。
+- 修正後合成Git checkout Linux Node v24.24.0：3本構文、diff --check PASS。46/46 PASS、fail/cancel/skip/todo=0、632.141016 ms、対象foundation V8 Lines/Branches/Functions各100%、exit 0。Windows Vitest/Istanbulは未確認。D09はexact新HEAD・新規専用root/temp・coverageなしの新規2 specsで46/46・終了0を確認、90秒進展なしなら中断しNG記録。正式A-V02-01〜07、4指標100%/既存回帰/型検査は引き続き必須。A-V02/A-V03以降未受入、既受入維持、HLDocS validator未実施。
+
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

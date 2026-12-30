@@ -1,6 +1,7 @@
 /** Numbered unit cases shared by Node RED and Vitest GREEN. No live service or DB. */
 import assert from 'node:assert/strict';
-import { readFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { backupRoot, repository, commit } from './mfa-i2-http-foundation-test-support.mjs';
@@ -8,7 +9,8 @@ import { createHash } from 'node:crypto';
 import { loadUnitTarget } from './mfa-i2-http-foundation-test-support.mjs';
 const prefix='MFA-RACE-027-I2-A-';
 const hash=s=>createHash('sha256').update(s).digest('hex');
-const list=JSON.parse(await readFile(new URL('./fixtures-a-scenario-list.json',import.meta.url),'utf8'));
+// Load the fixed inventory synchronously during module collection; no pending I/O.
+const list=JSON.parse(readFileSync(new URL('./fixtures-a-scenario-list.json',import.meta.url),'utf8'));
 const safety=list.filter(x=>x.scenario.startsWith('safety-'));
 const cfg={secret:'a'.repeat(64),controlDir:'owned/barriers',ownerRoot:'owned',ownerId:'b'.repeat(32)};
 const keys=['MFA_RACE_TEST_MODE','MFA_RACE_TEST_SECRET','MFA_RACE_TEST_DIR','MFA_I2_OWNER_ROOT','MFA_I2_OWNER_ID'];
