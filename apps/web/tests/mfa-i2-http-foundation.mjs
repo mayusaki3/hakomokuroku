@@ -5,7 +5,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, realpath, readFile, readdir } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { createRequire } from 'node:module';
@@ -13,13 +12,14 @@ import { checkLoginResponse } from './mfa-http-contract.mjs';
 import { checkRetryWrites } from './mfa-retry-oracle.mjs';
 import { createLogGuard } from './mfa-i2-log-guard.mjs';
 
+// Use native Node resolution: Vite 5 does not recognize the newer node:sqlite builtin.
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
+
 const equal = (a,b,message) => assert.ok(isDeepStrictEqual(a,b),message);
 const variants=['normal','instrumented'];
 const profiles={normal:['all-absent','mode-absent','enabled-looking'],instrumented:['enabled','disabled']};
 const maxCapture=8*1024*1024;
-// Load the fixed inventory synchronously during module collection; no pending I/O.
-const expectedInventory=JSON.parse(readFileSync(new URL('./fixtures-a-scenario-list.json',import.meta.url),'utf8'));
-
+const expectedInventory=JSON.parse(await readFile(new URL('./fixtures-a-scenario-list.json',import.meta.url),'utf8'));
 const safetyNames=['normal','mode-absent','wrong-secret','missing-secret','malformed-group','malformed-id'].map(x=>'safety-'+x);
 const witnessNames=['_MfaRaceWitness','_MfaRaceWitness_challenge_claim','_MfaRaceWitness_counter_delete',
   '_MfaRaceWitness_counter_insert','_MfaRaceWitness_counter_update','_MfaRaceWitness_session_insert'];
@@ -218,8 +218,6 @@ export function createOwnedChildren() {
 /** Open only the already-validated, private DB. Install witness exactly once. */
 async function installWitness(cfg) {
   const statements=await readFile(join(cfg.sourceDir,'apps/web/tests/fixtures/mfa-race-witness.sql'),'utf8');
-  // Defer native SQLite loading until owned DB access; bypass Vite 5 builtin resolution.
-  const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
   const db=new DatabaseSync(join(cfg.ownerRoot,'isolated.db'));
   const names=()=>db.prepare("SELECT name FROM sqlite_schema WHERE name GLOB '_MfaRaceWitness*' ORDER BY name").all().map(x=>x.name);
   try {

@@ -1078,6 +1078,13 @@ A-V02実装済み、Windows GREEN/4指標/回帰確認待ち。既受入I1/I2-04
 - 合成Linux Git checkout、Node v24.24.0：構文・diff --check PASS、46/46 PASS、fail/cancel/skip/todo=0、521.639914 ms、foundation V8 Lines/Branches/Functions各100%、exit0。別の対象未実装合成checkoutで元の31/13期待REDを各exit1、全44エラーがTARGET_NOT_IMPLEMENTEDのみ、pass/cancel/skip/todo=0と確認。Windows D13はexact新HEAD、新規専用Backups root/temp、通常poolの2 specs/coverageなし/46件exit0を確認。正式7工程・Istanbul4指標・既存回帰/型検査は未受入。A-V03以降未実施、HLDocS validator未実施。
 
 
+#### 4.16.26 GC-R01-I2-06-A-V02-D13 PASS・D14暫定修正整理（2026-12-31）
+
+- 利用者提示Windowsログ：D13、対象 8048e9fdabcd8ade53d19dbe55ce77f665a2e863、Vitest 2.1.9、通常pool、coverageなし。2/2 suites、46/46 PASS、Duration 7.21 s（tests 9.14 s、collect 131 ms）、exit 0。証跡 Backups/hakomokuroku/GC-R01-I2-06-A-V02-D13/20261231-094822-399/vitest.log。保存物の個別再検査なし。固定import修正後に無限loopが解消したことを実測確認、D13合格。Istanbul未測定、正式A-V02未受入。
+- 利用者A承認。D14はD06/D09暫定修正の必要性を確認するため、foundation本体・basic cases・extra casesの3本だけを 11c8a17f3f247818f132003c5f83c918ba16f349 のblobへ完全復元（17ddc67ebcde856b9637359cd5ddedb5bdc827eb / 05915cde7862ea61e4abfb0e8394390888f00b2c / 8805dface68dcbe1309949737ba4b180901e052d）。SQLiteのnative createRequire互換修正、D13の固定literal dynamic importとidentity preflight、静的Istanbul target import、46件ID/assert、固定依存・業務コード/schema/migration/lockfile、4指標100%条件は維持。D13のPASS状態はGit履歴で保持。
+- 復元後合成Git checkout Linux Node v24.24.0：4本構文・diff --check PASS、46/46 PASS、fail/cancel/skip/todo=0、661.157881 ms、foundation V8 Lines/Branches/Functions各100%、exit0。Windows Vitest/Istanbul未検証。D14はexact新HEAD、専用Backups root/temp、通常poolの同じ2 specs/coverageなし/46件・exit0を要求。PASSならD06/D09不要と判定し、NGならD13でPASSした状態への復元を検討。正式A-V02-01〜07、4指標100%・既存回帰・型検査は引き続き必須。A-V03以降未実施、HLDocS validator未実施。
+
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
