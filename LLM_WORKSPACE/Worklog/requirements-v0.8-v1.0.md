@@ -1805,3 +1805,10 @@ URLは格納しない。
 - 利用者提示Windowsログ：D13、対象 8048e9fdabcd8ade53d19dbe55ce77f665a2e863、Vitest 2.1.9、通常pool、coverageなし。2/2 suites、46/46 PASS、Duration 7.21 s（tests 9.14 s、collect 131 ms）、exit 0。証跡 Backups/hakomokuroku/GC-R01-I2-06-A-V02-D13/20261231-094822-399/vitest.log。保存物の個別再検査なし。固定import修正後に無限loopが解消したことを実測確認、D13合格。Istanbul未測定、正式A-V02未受入。
 - 利用者A承認。D14はD06/D09暫定修正の必要性を確認するため、foundation本体・basic cases・extra casesの3本だけを 11c8a17f3f247818f132003c5f83c918ba16f349 のblobへ完全復元（17ddc67ebcde856b9637359cd5ddedb5bdc827eb / 05915cde7862ea61e4abfb0e8394390888f00b2c / 8805dface68dcbe1309949737ba4b180901e052d）。SQLiteのnative createRequire互換修正、D13の固定literal dynamic importとidentity preflight、静的Istanbul target import、46件ID/assert、固定依存・業務コード/schema/migration/lockfile、4指標100%条件は維持。D13のPASS状態はGit履歴で保持。
 - 復元後合成Git checkout Linux Node v24.24.0：4本構文・diff --check PASS、46/46 PASS、fail/cancel/skip/todo=0、661.157881 ms、foundation V8 Lines/Branches/Functions各100%、exit0。Windows Vitest/Istanbul未検証。D14はexact新HEAD、専用Backups root/temp、通常poolの同じ2 specs/coverageなし/46件・exit0を要求。PASSならD06/D09不要と判定し、NGならD13でPASSした状態への復元を検討。正式A-V02-01〜07、4指標100%・既存回帰・型検査は引き続き必須。A-V03以降未実施、HLDocS validator未実施。
+
+
+### 21.83 GC-R01-I2-06-A-V02-D14 PASS・正式A-V02再開（2027-01-01）
+
+- 利用者提示Windowsログ：対象 1f498af89116ca4ac4a85d8a03f13eb3dd1d7ff5、Vitest 2.1.9、通常pool、coverageなし。2/2 suites、46/46 PASS、Duration 8.22 s（transform 75 ms、collect 147 ms、tests 10.08 s）、exit 0。証跡 root: Backups/hakomokuroku/GC-R01-I2-06-A-V02-D14/20270101-073220-733。保存物の個別再検査なし。
+- D14合格。D06/D09の暫定初期化変更はこの検証の成立に不要と判定し、復元状態を採用。native SQLite createRequireとD13の固定literal dynamic import・identity preflight・静的Istanbul target importを維持。依存・業務コード・schema/migration/lockfile・46件ID/assertは変更なし。停止診断を終了する。
+- 正式A-V02-01〜07を新規専用Backups root/temp、exact HEADで再実行する。新規Node46/46・Vitest46/46と対象foundationのIstanbul4指標100%、既存Node33/33・Vitest36/36と既存6対象100%、I1回帰129/129と既存7対象100%、所有SQLite17/17（1反復）、型検査exit0を要求。D14はcoverage未測定のためA-V02未受入。A-V03以降未実施、既受入維持、HLDocS validator未実施。

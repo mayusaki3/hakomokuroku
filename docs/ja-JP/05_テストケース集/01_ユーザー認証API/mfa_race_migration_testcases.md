@@ -1085,6 +1085,13 @@ A-V02実装済み、Windows GREEN/4指標/回帰確認待ち。既受入I1/I2-04
 - 復元後合成Git checkout Linux Node v24.24.0：4本構文・diff --check PASS、46/46 PASS、fail/cancel/skip/todo=0、661.157881 ms、foundation V8 Lines/Branches/Functions各100%、exit0。Windows Vitest/Istanbul未検証。D14はexact新HEAD、専用Backups root/temp、通常poolの同じ2 specs/coverageなし/46件・exit0を要求。PASSならD06/D09不要と判定し、NGならD13でPASSした状態への復元を検討。正式A-V02-01〜07、4指標100%・既存回帰・型検査は引き続き必須。A-V03以降未実施、HLDocS validator未実施。
 
 
+#### 4.16.27 GC-R01-I2-06-A-V02-D14 PASS・正式A-V02再開（2027-01-01）
+
+- 利用者提示Windowsログ：対象 1f498af89116ca4ac4a85d8a03f13eb3dd1d7ff5、Vitest 2.1.9、通常pool、coverageなし。2/2 suites、46/46 PASS、Duration 8.22 s（transform 75 ms、collect 147 ms、tests 10.08 s）、exit 0。証跡 root: Backups/hakomokuroku/GC-R01-I2-06-A-V02-D14/20270101-073220-733。保存物の個別再検査なし。
+- D14合格。D06/D09の暫定初期化変更はこの検証の成立に不要と判定し、復元状態を採用。native SQLite createRequireとD13の固定literal dynamic import・identity preflight・静的Istanbul target importを維持。依存・業務コード・schema/migration/lockfile・46件ID/assertは変更なし。停止診断を終了する。
+- 正式A-V02-01〜07を新規専用Backups root/temp、exact HEADで再実行する。新規Node46/46・Vitest46/46と対象foundationのIstanbul4指標100%、既存Node33/33・Vitest36/36と既存6対象100%、I1回帰129/129と既存7対象100%、所有SQLite17/17（1反復）、型検査exit0を要求。D14はcoverage未測定のためA-V02未受入。A-V03以降未実施、既受入維持、HLDocS validator未実施。
+
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
