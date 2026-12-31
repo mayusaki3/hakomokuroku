@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { lstat, realpath } from 'node:fs/promises';
 import { resolve, relative, isAbsolute, sep, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 export const repository = resolve(import.meta.dirname, '../../..');
 export const targetPath = 'apps/web/tests/mfa-i2-http-foundation.mjs';
@@ -51,5 +50,6 @@ export async function requireTarget() {
 export async function loadUnitTarget() {
   await preflight();
   await requireTarget();
-  return import(pathToFileURL(join(repository, targetPath)).href);
+  // The fixed sibling is the already-checked target; Vite can analyze this import.
+  return import('./mfa-i2-http-foundation.mjs');
 }

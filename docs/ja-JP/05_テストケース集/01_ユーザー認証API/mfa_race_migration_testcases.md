@@ -1070,6 +1070,14 @@ A-V02実装済み、Windows GREEN/4指標/回帰確認待ち。既受入I1/I2-04
 - 修正後合成Git checkout Linux Node v24.24.0：3本構文、diff --check PASS。46/46 PASS、fail/cancel/skip/todo=0、632.141016 ms、対象foundation V8 Lines/Branches/Functions各100%、exit 0。Windows Vitest/Istanbulは未確認。D09はexact新HEAD・新規専用root/temp・coverageなしの新規2 specsで46/46・終了0を確認、90秒進展なしなら中断しNG記録。正式A-V02-01〜07、4指標100%/既存回帰/型検査は引き続き必須。A-V02/A-V03以降未受入、既受入維持、HLDocS validator未実施。
 
 
+#### 4.16.25 GC-R01-I2-06-A-V02-D09〜D13 Vite無限loop特定・固定import対策（2026-12-31）
+
+- 利用者提示ログ、対象 b787a84233b84df8283cc38b1b25a81f1aeb5715。D09 (20261231-085951-095) は同期初期化後もRUN以降結果なし。D10 threads pool・max/minWorkers=1・no file parallelismでも停止。D11 (20261231-091803-257) は別PowerShellから実行中PID 56540 (node.exe, Vitest 2.1.9、Vite 5.4.21) を観測。09:18:04.111〜14.700の約10.59秒でuser CPU 166.5→177.015625秒（約1論理core 99%）、ReadOperation 537/WriteOperation 10不変、esbuild/pnpm CPU不変、15 threads中28340 Running。証跡 Backups/hakomokuroku/GC-R01-I2-06-A-V02-D11/20261231-091803-257/process-diagnosis.log。記録は利用者提示に基づく。
+- D12 node inspect -p 56540接続、pause/bt：Vite dep-BK3b2jBa.js:17011 generateCodeFrame→64520→64367 transform。count=2743、end=2791、lines末尾が test-support の return import(pathToFileURL(join(repository, targetPath)).href); と一致。Vite v5.4.21 utils.ts generateCodeFrame は行範囲外でcontinueしてcountを更新せず、end>countとなる無限loop。importAnalysis.ts が解析不能なdynamic importのwarning生成時に呼ぶことを同版ソースで照合。既知報告 https://github.com/vitejs/vite/issues/15076 。CRLF等の位置差の詳細は未確認。source/jの参照不可、cont後debugger ECONNRESET、D10の正常終了は証明されない。以前のSQLite/非同期I/O仮説は主因として採用しない。
+- 利用者A承認。D13対策：test-supportのloadUnitTarget内で固定対象へのliteral dynamic import('./mfa-i2-http-foundation.mjs')に変更、不要なpathToFileURL import削除。preflight/requireTarget/欠落時の期待RED契約/静的Istanbul target importは維持。Vite警告生成回避を目的とするが、Windowsでの効果は未検証。他のD06/D09修正、46件ID/assert、依存・業務コード・schema/migration/lockfile・4指標100%条件は変更せず、暫定修正の採否はD13後に再評価。
+- 合成Linux Git checkout、Node v24.24.0：構文・diff --check PASS、46/46 PASS、fail/cancel/skip/todo=0、521.639914 ms、foundation V8 Lines/Branches/Functions各100%、exit0。別の対象未実装合成checkoutで元の31/13期待REDを各exit1、全44エラーがTARGET_NOT_IMPLEMENTEDのみ、pass/cancel/skip/todo=0と確認。Windows D13はexact新HEAD、新規専用Backups root/temp、通常poolの2 specs/coverageなし/46件exit0を確認。正式7工程・Istanbul4指標・既存回帰/型検査は未受入。A-V03以降未実施、HLDocS validator未実施。
+
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
