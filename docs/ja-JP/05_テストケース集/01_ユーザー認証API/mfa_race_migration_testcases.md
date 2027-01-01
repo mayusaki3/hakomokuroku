@@ -1186,6 +1186,14 @@ A-V02実装済み、Windows GREEN/4指標/回帰確認待ち。既受入I1/I2-04
 - 合成Linux Git checkout Node v24.24.0：3 mjs構文・git diff --check PASS、実gateに対し19件、4 PASS/15 FAIL、cancel/skip/todo=0、428.607243 ms、exit1。B_EXPECTED_RED: ADMISSION_PHASE_CONSUME_MISSING 4件、ADMISSION_FIXTURE_NOT_REJECTED 11件のみ。誤commit負対照は19件Checkout identity mismatch、期待RED marker 0、exit1。依存なしの部分checkout実測でありWindows実repo・Vitest/Istanbul・実build/HTTP未測定。
 - Windows B-V01-01は新HEAD・新規短縮物理Backups root（B1-001以降）/専用temp・exact commit、Node TAP mfa-i2-admission-gate.selftest.mjs。上記4 PASS/15限定RED、特定marker件数・exit1、cancel/skip/todo=0を照合し、他のエラーはNG。B-V01全体は未受入、後続テスト完成・RED判定後までB-V02実装不可。A/I1/I2-04/I2-05既受入維持、B〜E/I2全体/I3/I4・実DB移行/GC/公開未受入。HLDocS validator未実施。
 
+#### 4.16.34 GC-R01-I2-06-B-V01-01 PASS・B-V01-02 先行単体テスト（2027-01-02）
+
+- 利用者提示Windows実測 B-V01-01：33b13325ac56631ffe6e49f8aa096fab33deaf70、Node v24.15.0/pnpm 9.15.9、Backups/hakomokuroku/B1-001。19件中4 PASS/15期待RED、cancel/skip/todo=0、4786.4983 ms、exit1。ADMISSION_PHASE_CONSUME_MISSING 4、ADMISSION_FIXTURE_NOT_REJECTED 11、TotalErrors 15、TestCountCheck/ExpectedRedCheck/B-V01-01 PASS。保存ファイルの個別再検査なし。B-V01-01受入（先行RED限定）。
+- 次段B-V01-02は既存 mfa-i2-control-files.mjs の追加内部契約のみ。gateから得たphaseを所有参照と合わせて claimAdmission({controlDir,group,requestId,phase,timeoutMs?}) に渡し、非転送contextの beforeAdmission()/afterAdmission()（非選択phaseは順序を維持する無待機処理）、close()（取消・冪等）、status()（{closed,activeWaiters} のみ）を要求。releaseAdmissionPhase({controlDir,group,requestId,phase}) はpre/postのみ、実readyに対応した排他的解放。contextには業務データ・secretを受け渡さない。実装前の単体内部API契約であり公開API変更ではない。claim/ready/releaseは保持、異常終了後に後段へ進めない。
+- 新規 mfa-i2-admission-phase-cases.mjs / .selftest.mjs / .spec.mjs（共通番号付きケース、Node/Vitest、static target import）。U03-P01/P02 legacy互換・早期/重複解放は2 PASS必須。U02-02～06：preのみ/postのみ/both順序・一回性/close取消/release-close競合。U03-01～07：exclusive claim/不正参照・phase・timeout/早期・異phase・重複解放/有限timeout/事前release拒否/hardlink claim拒否/独立ID。全14件、期待RED12件（ADMISSION_CONTEXT_MISSING 11、ADMISSION_RELEASE_MISSING 1）。現段は同一processの競合、process横断・listener/bridge/実HTTPは後続で検証。
+- 合成Linux部分Git checkout Node v24.24.0：3 mjs構文・Git whitespace check PASS、14件中2 PASS/12限定RED、326.183809 ms、exit1、cancel/skip/todo=0。誤commit負対照14件Checkout identity mismatch、期待RED markerなし、exit1。Windows/Vitest/Istanbul・実HTTP未実施。Windows B-V01-02は新HEAD・新規短縮物理root B1-002以降/専用temp、Node TAP mfa-i2-admission-phase.selftest.mjs、上記内訳・exit1・全エラーの限定を確認する。
+- 実装/既存テスト/依存/業務コード/schema/migration/lockfile変更なし。B-V01全体未受入、残るbridge/route/CLI/oracle/HTTP82先行テスト・RED確認後まで実装しない。単体最終GREENの対象4指標100%を維持。A/I1/I2-04/I2-05既受入維持、B〜E/I2/I3/I4/実DB移行/GC/公開未受入、HLDocS validator未実施。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
