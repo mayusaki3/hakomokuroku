@@ -1812,3 +1812,13 @@ URLは格納しない。
 - 利用者提示Windowsログ：対象 1f498af89116ca4ac4a85d8a03f13eb3dd1d7ff5、Vitest 2.1.9、通常pool、coverageなし。2/2 suites、46/46 PASS、Duration 8.22 s（transform 75 ms、collect 147 ms、tests 10.08 s）、exit 0。証跡 root: Backups/hakomokuroku/GC-R01-I2-06-A-V02-D14/20270101-073220-733。保存物の個別再検査なし。
 - D14合格。D06/D09の暫定初期化変更はこの検証の成立に不要と判定し、復元状態を採用。native SQLite createRequireとD13の固定literal dynamic import・identity preflight・静的Istanbul target importを維持。依存・業務コード・schema/migration/lockfile・46件ID/assertは変更なし。停止診断を終了する。
 - 正式A-V02-01〜07を新規専用Backups root/temp、exact HEADで再実行する。新規Node46/46・Vitest46/46と対象foundationのIstanbul4指標100%、既存Node33/33・Vitest36/36と既存6対象100%、I1回帰129/129と既存7対象100%、所有SQLite17/17（1反復）、型検査exit0を要求。D14はcoverage未測定のためA-V02未受入。A-V03以降未実施、既受入維持、HLDocS validator未実施。
+
+
+### 21.84 GC-R01-I2-06-A-V02 Windows正式検証受入PASS（2027-01-01）
+
+- 利用者提示Windowsログに基づく正式A-V02受入：対象 7253f0d126b05a74d697045ed48cf9fbc32ddd13、Node v24.15.0 / pnpm 9.15.9 / Vitest 2.1.9 / Istanbul。証跡 root: Backups/hakomokuroku/GC-R01-I2-06-A-V02/20270101-074011-611（各工程log、02-R1/04/05 coverage、temp）。保存ファイルの個別再検査なし。
+- 初回A-V02-01（root 20270101-073746-009）は検証コマンドのMFA_I2_PROOF_ROOT/COMMIT設定漏れにより46件すべてCheckout identity mismatch、exit1。環境変数を正しく設定し復元する手順へ修正、同一commitの新規rootで46/46 PASS、fail/cancel/skip/todo=0、8063.1835 ms、exit0。実装変更なし。
+- A-V02-02初回は2 suites/46 PASS、9.50 s、exit0だがcoverage対象なし（全4指標0表示）でNG。Vitest v2.1.9の既定除外 test?(s)/** が対象tests配下に適用されるため、CLIで --coverage.exclude=**/node_modules/** を明示し、固定include、all=true、perFile=true、4指標100%閾値を維持。JSON coverage-final.jsonの対象集合完全一致を検証し、空・欠落・余分な対象はNGとする（exit0単独では受入不可）。02-R1: 2 suites/46 PASS、10.44 s、foundation 1/1対象の4指標100%、CoverageTargetCheck PASS、exit0。共通設定/依存変更なし。
+- A-V02-03: Node隔離33/33、fail/cancel/skip/todo=0、8671.8547 ms、TestCountCheck PASS、exit0。04: 2 suites/36 PASS、10.31 s、固定6対象の各4指標100%、対象完全一致PASS、exit0。05: I1回帰9 suites/129 PASS、固定7対象の各4指標100%、対象完全一致PASS、exit0。06: Backups root/temp内で新規isolated.db生成・schema同期、1反復、17/17 PASS、24.87 s、exit0（P2002/P1008/P2028、回復コード同時消費、失敗カウンターの回帰含む）。07: tsc --noEmit --incremental false、exit0、PASS。
+- 正式7/7工程PASS、延べ307/307件（同一契約のNode/Vitest重複を含む）、対象14ファイルのIstanbul Statements/Branches/Functions/Lines各100%。baseline-browser-mapping、MODULE_TYPELESS_PACKAGE_JSON、Prisma設定廃止予定の警告は合格に影響せず、依存/設定を変更しない。D13固定import・native SQLite createRequireを維持、ハング再発なし。
+- A-V02受入PASS。次は承認済み計画のA-V03（実normal/instrumented Next build、既存V04 6件＋A実HTTP13件、所有証跡・skipなし）。A-V03は未実施、A全体/B〜E/I2/I3/I4・実DB移行/GC/公開未承認。既受入I1/I2-04/I2-05を維持、HLDocS validator未実施。
