@@ -1127,6 +1127,56 @@ A-V02実装済み、Windows GREEN/4指標/回帰確認待ち。既受入I1/I2-04
 - 成立範囲：通常/試験の別build/DB、試験独立childの共有DB順次Recovery Code認証、正常/失敗/拒否時HTTP・Cookie・DB/W整合、所有停止/再起動、既存145一覧保全・安全6選択、既知合成値のexact-byte非漏洩・遡及scan。未知値/変換値の非漏洩や全145件の実行、受付後待機・同時競合・最終clock/retry/fatal/crash/reissue・TOTP全回帰・実upgradeを証明しない。I1/I2-04/I2-05既受入維持。B〜E/I2全体/I3/I4・実DB移行/GC/公開未受入。HLDocS validator未実施。
 - 次は4.16.17の承認済み段階順に従いI2-06-B（受付境界）の詳細要件・設計/番号付きテスト仕様を確認・確定する。今回Bの設計/テストコード/実装には着手せず、利用者確認後に進む。短縮物理rootと正式ID/commit/証跡manifest、既存受入・証跡保持を後続にも適用する。
 
+
+#### 4.16.32 GC-R01-I2-06-B 受付境界・並行制御 詳細設計案（2027-01-02）
+
+参照基準：develop c3d47f58ea5310b817657b80a4aa302dbc4076de。API login/totp 7.1〜7.7、本書3.1〜3.5/4.16.17/4.16.18/4.16.31、route.ts、mfa-login-policy.ts、mfa-write-transaction.ts、通常/試験mfa-i2-control、control-gate/files、test-server、next-harness、A foundation、snapshot runner・145一覧、HTTP/witness oracleを照合。工程A受入済み。以下は利用者のB詳細設計着手承認に基づく案であり、詳細案の承認前にテストコード・実装を変更しない。
+
+**Bの要件・設計契約（B-REQ-01〜08）**
+
+- B-REQ-01 受付前（整合read開始前）と受付後（read transactionのPromise正常終了、guard通過、要求内candidate確定後、mfaWriteTransaction呼出前）を別の停止点にする。入力不正、受付guard拒否、usedかつRecovery Codeなしでは受付後に到達しない。受付時candidate failure/totp/recovery(hash,generation)、User識別・秘密鍵保存値は既存の要求内メモリのまま保持し、解放後に再読取による候補の再分類を行わない。最終guardは現行通りwriter予約後に最新状態・実時刻で確認。公開API/業務判定/schema/migrationは変更しない。
+- B-REQ-02 既存の一回capability（実loopback socket、mode、secret、method/route/group/requestId、所有root）から、bridge内で要求限定・非転送の制御contextを取得する。候補、hash、秘密鍵、User等の業務データをcontext/marker/IPCに渡さない。通常adapterはnull、header/env/fixture/試験実装を読まない。公開headerから直接phaseを認可せず、既存明示controlと所有fixtureで選択。認可なし・mode off・通常buildでは前後とも待機なし。後段でcapabilityを再消費/再発行しない。
+- B-REQ-03 推奨案：所有groupに親が実行前に置く固定名 <requestId>.admission.json の厳密な単一フィールド phase=pre/post/both（文字列）のみを新規に許可する。存在しない場合は旧受付前契約（<id>.ready/.release、getMfaTestControlのnull結果、V04全6件）を維持。新形式はlogin/totpのみ。有効な認可を得た要求でのみ既存安全path/regular/nlink/size<=4096/厳密型検証を実施、不正fixtureは試験listenerの403 forbiddenでroute前拒否、未知phase/余分なkey・linkを拒否。親は同一group/idのfixtureを実行中に変更しない。clock/fault/reissue fixtureはBで活性化しない。
+- B-REQ-04 新形式の一意性は所有group/idに対する原子的exclusive claim（例 <id>.admission.claim、空ファイル）でprocess横断に保証。pre/postをドット区切り固定suffix <id>.pre.ready/.release と <id>.post.ready/.release に分離（ID自体にドット不可）。phaseは列挙値以外パスに使用不可。bothはpreを完了してからpostへ、post単独はpreなし。要求単位contextの遷移は取得→選択pre待機/解放→受付候補確定→選択post待機/解放→終了（途中の拒否・exception・取消は終了）、各phase一回限り、先行/重複/他phase解放を拒否。旧形式と新形式の途中切替は禁止。新旧の互換は旧fixtureなしのgroupで実測。claim/ready/releaseは事後証跡として保持し、一意group/idを再利用しない。
+- B-REQ-05 有限wait（現行10秒、単調時計、既存上限60秒。実試験は既定10秒とする）、timeout/不正解除/重複claimは試験失敗。試験用contextはlistenerの確実な要求終了/close/shutdownに結びつけ、routeの早期return/exceptionでも破棄。待機中の切断・停止は解除ではなく取消、後続writerに到達しないことを確認。既にwriterへ進んだ要求のcommit取消は本契約外。正常解放と取消の競合は一方の遷移のみ有効。capability/active context/active waiter残数をprivate IPCの非機密数値で確認、既存status/stop契約を維持し、終了時すべて0・bridgeなし・全stream終了・known-value scanner PASS。旧env/DB、外部path/PIDに作用しない。
+- B-REQ-06 A foundationを再利用し、normalとinstrumentedは別source/build/DB、instrumentedの2独立childのみ同じ所有DB（Wあり）を共有。2要求がpost ready、DB・Wが事前baselineと一致した時点で、親の独立接続が対象または対照Userへ書き込みを確定し、別readで確認。待機中に書き込みが確定できることを示し、候補が書換後の状態に追随して再分類されないことは応答/DB/Wで判定する。意図的な独立writer変更のbaselineとW増分を区別する。ready時刻やHTTP受信順・固定sleepを受付/commit順の証拠にしない。
+- B-REQ-07 各caseに別合成fixture、R/R2/X・g・User/Challenge・独立DB接続・非対象User/normal DBの不変確認、HTTP status/body/CookieとSession/Device/Prefix/token hash/Code集合/g/専用F/L/enrollment counter、Wの実確定順を照合。既存oracleを条件に応じて再利用（Aの固定F=0等を複数失敗・ロック・TOTPへ無理に適用しない）。TOTPは実暗号化secret/実otplibで生成、受付後に時刻が変わっても再検証しない。試験値は秘密値scanへ登録、raw output/候補情報を保存しない。Wはfixture準備分をbaselineとして差分比較、履歴を消去して合格させない。
+- B-REQ-08 既存145名前/親IDを変更せず、Bの明示選択経路は70件のみを許可（候補 --admission、--scenario=、--list、既存 --foundation は安全6件のまま）。未接続caseは起動前に拒否し旧runnerへfallback禁止。独立追加B自己検証と既存70件の結果を別集計。実時刻から十分離したexpiry/lockを使ったガード・順序試験をBに含め、境界時刻の等値/固定clock/retry/fault/実P1008/crashはC、正規reissue/gen/limitはD、残るTOTP/input/device/観測なし最終回帰・fresh/upgradeや145件の総合照合はE。Bだけで親ID全体の合格を宣言しない。
+
+**新規先行実HTTP境界テスト（prefix MFA-RACE-027-I2-S08-B-、12件の案）**
+
+| 副ID | fixture/操作 | 合格条件 |
+| --- | --- | --- |
+| 01 | 旧受付前形式と新pre/post/bothを別groupで実Next routeへ送る | legacy ready/release・応答互換、指定phaseだけready、bothはpre→post、phase間非干渉 |
+| 02 | 同一Challenge・同一Rを別child/別IDでpost停止、片方のみ解放 | 両ready、未解放側未完了、先行200・後行404、F=0・Session1・Rのみ消費 |
+| 03 | 両post待機中に別接続で対象/対照の許可済み合成更新を確定 | read解放・writer未開始、更新を独立readで確認、解放順ごとのDB/W・候補保持 |
+| 04 | Xをpost停止、独立writerでXのhashを同一世代のCode集合へ追加 | Xは400・F+1、後から有効化しても成功せずCode残存（合成fixture検証。正規再発行はD） |
+| 05 | 正常なTOTPをpost停止、別要求がChallengeを確定 | 受付候補を維持し404非加算、受付後再検証なし、既存確定行不変 |
+| 06 | 不正入力/受付guard拒否/used TOTPのみをpost指定 | 所定400/401/404/429、post readyなし、更新/Cookieなし（先行guard優先） |
+| 07 | 通常/試験disabled/secret不一致/欠落/偽内部headerの新fixture | 制御なし、通常HTTP/DB判定、ファイル不変、通常artifact非混入 |
+| 08 | 正規認可で不正型/未知phase/過大/linked fixture・異route | 所有内負対照だけ使用、規定拒否、route/DB/Cookie/制御状態不変 |
+| 09 | 同一group/idを独立childに重複指定、未ready/異phase/重複解放 | 一方のみclaim、他方は制御失敗でwriter未到達、先行/誤release拒否 |
+| 10 | pre/postの有限timeout（未解放） | 500 internal_error（試験制御エラー）、Cookie/DB/W不変、context/waiter残存0 |
+| 11 | post待機中の接続切断・所有停止（別fixture）、対照child継続 | 解除せず取消、残留writer/不可視commitなし、対象子stream終了、非対象子・DB不変 |
+| 12 | 実行後の一覧/証跡/cleanup/既知合成値遡及scan | 145一覧一致・B70選択/非接続拒否、所有child0・capability/context/waiter0・bridgeなし・closed streams全数・retainedBytes0、元repo不変 |
+
+**既存シナリオ接続の番号割当（prefix MFA-RACE-027-I2-S08-B-R、70件）**
+
+| 副ID範囲 | 既存scenario群 | 件数・根拠 |
+| --- | --- | --- |
+| R01〜R11 | valid-simultaneous, valid-a-first, valid-b-first, replay-distinct, replay-used, mixed-simultaneous, mixed-invalid-first, mixed-valid-first, same-challenge-valid, same-challenge-mixed, used-unconsumed | 11、3.5の親ID・期待を維持。valid競合200/404、late/mixedは200/400、Wで確定順、F=0/1の条件、R2未消費 |
+| R12〜R65 | 145一覧における guard- prefix の全件を既存一覧順で割当 | 54、R/X群25、TOTP群25、J不存在4。3.1期待、preから成立時はpostに到達しない、postは全候補ready後に独立状態変更。User削除はChallenge残存を確認、変化後baseline/Wから追加更新0 |
+| R66〜R69 | lock-sequential-rollover, lock-failure-first, lock-reset-middle, lock-success-first | 4、004(partial)/018a〜c。確定順、5回目429・15分ロック、成功reset、既存lock延長なし、既期限経過rollover=1（等値はC） |
+| R70 | admission-before-read | 1、008。S2 pre ready→S1成功確定→S2 pre解放・post ready→S2解放400/F=1。HTTP送信順ではなく受付境界を識別 |
+
+追加12件は新規境界証拠で145件に加算しない。既存70件のID対応は先行コード作成前にfixture一覧より完全列挙・固定する。各副ケース内の負対照/順次試行は明記し、未到達/skipで合格にしない。BはWありの実並行・ガード証拠の範囲で判定し、Wなし/upgrade/全stressはE。
+
+**単体・実測ゲート案**
+
+- 単体責務 B-U01 phase/fixture/route/所有性、U02 context一回取得・状態遷移/重複/取消、U03 ファイルclaim/phase ready/release・有限wait/異常、U04 bridge/listenerの終了・能力数・peer分離、U05 CLI固定70/不正選択・各状態/順序oracle・通常無制御。業務routeの前後hook順/早期return/candidate保持を既存route単体の追加番号で検証。既存assert維持、変更/新規の単体検証対象はStatements/Branches/Functions/Lines各100%、対象集合完全一致・空coverage不可。単体副番号/件数/対象ファイルは先行テストコード確定時に明記。
+- B-V01：承認された契約の先行テスト・限定期待RED。旧機能互換は既存PASS維持、新規契約のみの未実装/明示的assertを分類（OS/依存/実build失敗をREDとしない）。既存実装ファイルが存在するためAのTARGET_NOT_IMPLEMENTEDを全件へ流用しない。B-V02：実装後、単体GREEN/4指標100%、I2既存33/36、A46 Node/Vitest、I1回帰129/17、型検査（変更に伴う追加caseは別集計）。B-V03：実Next両build、既存V04 6/6、A13/13、B追加12/12および既存70/70（1反復、別集計、必要に応じ分割実行し全ID照合）、fail/cancel/skip/todo=0、exit0、非機密証跡・全child終了。Bの最終テスト件数は承認後の先行テスト固定で確定。各独立実行で新規短縮実物理Backups root（例 B3-001、4 GiB暫定開始条件、専用temp、manifestで正式番号/commit/日時を記録）、環境復元・旧証跡保持。B-V03の全条件成立までB未受入。
+- 設計案のみ。テスト/実装/実測・HLDocS validator未実施。AおよびI1/I2-04/I2-05の既受入維持。B〜E/I2全体/I3/I4・実DB移行/GC/公開は未承認。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

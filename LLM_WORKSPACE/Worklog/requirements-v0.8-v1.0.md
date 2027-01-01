@@ -1847,3 +1847,10 @@ URLは格納しない。
 - 詳細4.16.18/4.16.28/4.16.30と照合。A-V01期待RED（31+13）、A-V02正式7工程（延べ307件、固定14対象のIstanbul4指標100%、型検査）、A-V03-01-R1既存6/6、A-V03-02追加13/13、全実測条件成立。A-V03の6件と13件は別集計。A-V02受入commit 7253f0d126b05a74d697045ed48cf9fbc32ddd13 から今回対象9ff2308までGitHub比較で3ドキュメント追加のみ、コード/依存/schema/migration/lockfile/テスト契約不変を確認。A-V03およびI2-06-Aを受入PASSと判定。
 - 成立範囲：通常/試験の別build/DB、試験独立childの共有DB順次Recovery Code認証、正常/失敗/拒否時HTTP・Cookie・DB/W整合、所有停止/再起動、既存145一覧保全・安全6選択、既知合成値のexact-byte非漏洩・遡及scan。未知値/変換値の非漏洩や全145件の実行、受付後待機・同時競合・最終clock/retry/fatal/crash/reissue・TOTP全回帰・実upgradeを証明しない。I1/I2-04/I2-05既受入維持。B〜E/I2全体/I3/I4・実DB移行/GC/公開未受入。HLDocS validator未実施。
 - 次は4.16.17の承認済み段階順に従いI2-06-B（受付境界）の詳細要件・設計/番号付きテスト仕様を確認・確定する。今回Bの設計/テストコード/実装には着手せず、利用者確認後に進む。短縮物理rootと正式ID/commit/証跡manifest、既存受入・証跡保持を後続にも適用する。
+
+
+### 21.88 GC-R01-I2-06-B 受付境界・並行制御 詳細設計案（2027-01-02）
+
+- 利用者承認によりB詳細設計着手。develop c3d47f58ea5310b817657b80a4aa302dbc4076de のAPI7.1〜7.7、現行route/policy/writer、通常/試験adapter、gate/files/listener/harness、A foundation、snapshot runner/145一覧・既存oracle照合。現行の受付後候補確定〜writer開始前が追加停止点。受付認証判定・最終guard・schema/migration・公開API不変。
+- 詳細4.16.32にB-REQ-01〜08、追加実HTTP B-01〜12、既存B-R01〜70（競合11、guard54、lock4、受付前1）の設計案、U01〜05及びB-V01〜03を追加。推奨：一回capability由来の要求限定context、所有固定phase fixture（pre/post/both）、既存受付前互換、phase別marker・原子的claim、有限wait/取消、独立writerと候補保持、Aの所有/非漏洩を維持。新規のphase/marker/CLI仕様・件数は詳細案として利用者承認待ち。最終clock/retry/fault/C、reissue/D、全回帰/Eは別工程。
+- 設計のみ、実装/先行テストコード/実測/HLDocS validator未実施。A/I1/I2-04/I2-05受入維持。B〜E/I2全体/I3/I4/実DB移行/GC/公開未受入。承認後B-V01先行テスト固定へ。
