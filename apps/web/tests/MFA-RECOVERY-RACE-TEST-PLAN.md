@@ -593,3 +593,16 @@ New mfa-i2-admission-bridge-cases.mjs, .selftest.mjs and .spec.mjs, shared numbe
 Synthetic Linux partial Git checkout Node v24.24.0: 3 syntax checks/Git whitespace check PASS; 12 tests, 2 PASS/10 bounded RED, 522.023988 ms, exit1, zero cancelled/skipped/todo; wrong-commit negative control 12 checkout identity failures, 0 expected RED markers, exit1. Dependency doubles and response EventEmitter only, not real listener/Next/socket. Windows B-V01-03: exact new HEAD, fresh short physical root B1-003 or later/owned temp, node --test --test-reporter=tap apps/web/tests/mfa-i2-admission-bridge.selftest.mjs, require exact counts/errors and exit1.
 
 No existing code/test/dependency/schema/migration/lockfile changes. B-V01 overall/implementation/coverage/route/CLI/oracles/HTTP82 test-first contracts incomplete. Prior A/I1/I2-04/I2-05 retained; B–E/I2/I3/I4/production migration/GC/publication unaccepted. HLDocS validator not run. Detailed §4.16.35.
+
+
+### I2-06-B-V01-03 Windows expected RED PASS / B-V01-04 route admission contracts (2027-01-02)
+
+User Windows B-V01-03 at 4f0e2b2450ddc9580705002c0c68bef4442d40ed, Node v24.15.0/pnpm 9.15.9, evidence Backups/hakomokuroku/B1-003: 12 tests, 2 PASS/10 expected RED, 5589.0196 ms, exit1, zero cancelled/skipped/todo. ADMISSION_ADAPTER_MISSING 3, ADMISSION_BRIDGE_MISSING 7, TotalErrors 10, TestCountCheck/ExpectedRedCheck/B-V01-03 PASS. Retained files not independently inspected; accept test-first subgate only.
+
+B-V01-04 tests actual login/totp route and candidate policy; synthetic DB/read/writer, adapter, TOTP/crypto, session/device boundaries. After input validation call getMfaAdmissionControl(req) once; non-null context beforeAdmission() before read and afterAdmission() after completed read and fixed candidate, before writer, no arguments. Null does not wait. Do not additionally call old getMfaTestControl (legacy handled internally by new bridge). Early guard/read failure/cancellation must not reach writer; no candidate reclassification. Listener context disposal separately covered by B-V01-03 and future real HTTP.
+
+New mfa-i2-admission-route.spec.ts. U06-P01/P02 invalid input and ordinary success, 2 PASS. U06-01–10 null context, order, missing challenge, used TOTP, pre/post cancellation, invalid recovery later added, generation replacement, TOTP not recalculated, failed read. Total 12, expected 10 RED only when actual old adapter called once, new hook absent, expected current HTTP status established (ADMISSION_ROUTE_HOOK_MISSING); other failures are not RED. No existing route/test edits.
+
+Linux Node v24.24.0 TypeScript stripping and syntax check PASS only; Vitest dependencies unavailable, no test execution (counts are expectations). Windows B-V01-04 exact new HEAD, fresh short physical root B1-004 or later and owned temp, existing Vitest config without coverage, exact spec and JSON reporter; validate 12 tests, 2 PASS/10 specific RED, exact IDs/status/errors, no skips, exit1. Collection/dependency failures unacceptable. Final GREEN requires four metrics 100% for route and unit targets.
+
+B-V01 overall, CLI/oracles/HTTP82 test-first contracts, implementation, real HTTP, coverage and HLDocS validator incomplete. Prior A/I1/I2-04/I2-05 retained; B–E/I2/I3/I4/production migration/GC/publication unaccepted. Detailed §4.16.36.

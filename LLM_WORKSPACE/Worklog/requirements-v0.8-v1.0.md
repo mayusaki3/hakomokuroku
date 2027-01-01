@@ -1882,3 +1882,12 @@ URLは格納しない。
 - 新規 mfa-i2-admission-bridge-cases.mjs / .selftest.mjs / .spec.mjs（同一番号・static target import）。U04-P01/P02 旧normal・旧instrumented互換2 PASS。U04-01〜03 新adapterの無制御/認可/厳密context・戻り値/例外、U04-04〜10 結合一回取得・未結合/偽token/legacy・close取消・claim中close・claim異常・shutdown・要求分離。12件、期待RED 10（ADMISSION_ADAPTER_MISSING 3、ADMISSION_BRIDGE_MISSING 7）。
 - 合成Linux部分Git checkout Node v24.24.0：3 mjs構文・Git whitespace check PASS、12件中2 PASS/10期待RED、522.023988 ms、exit1、cancel/skip/todo=0。誤commit負対照12件Checkout identity mismatch、期待RED marker 0、exit1。合成依存・response EventEmitterによる単体であり実listener/Next/socketは未実行。Windows B-V01-03は新HEAD・新規短縮物理root B1-003以降/専用temp、Node TAP mfa-i2-admission-bridge.selftest.mjs、上記件数/限定エラー/exit1を照合。
 - 既存コード/テスト/依存/schema/migration/lockfile変更なし。B-V01全体・実装・coverage・route/CLI/oracle/HTTP82先行テスト未完了。A/I1/I2-04/I2-05既受入維持、B〜E/I2/I3/I4/実DB移行/GC/公開未受入、HLDocS validator未実施。
+
+
+### 21.92 GC-R01-I2-06-B-V01-03 PASS・B-V01-04 route先行単体テスト（2027-01-02）
+
+- 利用者提示Windows B-V01-03ログ：対象 4f0e2b2450ddc9580705002c0c68bef4442d40ed、Node v24.15.0/pnpm 9.15.9、証跡 Backups/hakomokuroku/B1-003。12件、2 PASS/10期待RED、5589.0196 ms、exit1、cancel/skip/todo=0。ADMISSION_ADAPTER_MISSING 3、ADMISSION_BRIDGE_MISSING 7、TotalErrors 10、TestCountCheck/ExpectedRedCheck/B-V01-03 PASS。保存物の個別再検査なし。先行RED工程のみ受入。
+- B-V01-04：本番login/totp routeの追加先行単体契約。実routeとmfa-login-policyを使用、DB/read transaction/writer・adapter・TOTP/暗号・session/device境界は合成double。入力検査後、getMfaAdmissionControl(req)を一回取得、contextがあればbeforeAdmissionを整合read開始前、afterAdmissionをread完了・候補確定後かつwriter開始前に一回呼ぶ（引数なし）。nullは待機なし。旧getMfaTestControlを同時呼出ししない（新bridge内部で旧形式を維持）。早期拒否・read失敗・取消はwriterへ遷移させず、候補再分類禁止。listenerによる確実なcontext終了はB-V01-03/B実HTTPで別検証。
+- 新規 mfa-i2-admission-route.spec.ts、U06-P01/P02（入力拒否/通常成功、2 PASS）、U06-01〜10（null、前後順序、challenge不存在、used TOTP、pre/post取消、無効Recoveryの後発登録、世代変更、TOTP再分類なし、read例外）。全12件、期待RED10件。実routeが旧adapterを一回だけ呼び新hook未到達で、現行期待HTTP statusも成立する場合に限り ADMISSION_ROUTE_HOOK_MISSING を分類。その他の例外・件数不一致はNG。元route/既存test変更なし。
+- Linux Node v24.24.0のTypeScript strip後構文検査PASSのみ。Vitest依存なしのため実テスト未実行（RED/PASS件数は設計期待値で実測ではない）。Windows B-V01-04：新HEAD・新規短縮物理root B1-004以降/専用temp、既存Vitest設定・coverageなし、固定spec・JSON reporter、12件/2 PASS/10限定RED（marker 10）/skipなし/exit1を検証。JSONの各ID/status/失敗理由を照合し、収集・依存エラーは期待RED扱いしない。最終GREENでroute/単体対象4指標100%を要求。
+- B-V01全体・CLI/oracle/HTTP82先行テスト・実装/実HTTP/cov/HLDocS validator未完了。A/I1/I2-04/I2-05既受入維持、B〜E/I2/I3/I4/実DB移行/GC/公開未受入。
