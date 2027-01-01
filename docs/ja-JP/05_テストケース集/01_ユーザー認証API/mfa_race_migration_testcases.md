@@ -1102,6 +1102,15 @@ A-V02実装済み、Windows GREEN/4指標/回帰確認待ち。既受入I1/I2-04
 - A-V02受入PASS。次は承認済み計画のA-V03（実normal/instrumented Next build、既存V04 6件＋A実HTTP13件、所有証跡・skipなし）。A-V03は未実施、A全体/B〜E/I2/I3/I4・実DB移行/GC/公開未承認。既受入I1/I2-04/I2-05を維持、HLDocS validator未実施。
 
 
+
+#### 4.16.29 GC-R01-I2-06-A-V03-01 D01〜D09診断・短縮物理パス再検証（2027-01-02）
+
+- 利用者提示Windowsログ（8b93f6caeed5230c8164f4c2ad5845308937e1c9、Node v24.15.0 / pnpm 9.15.9）。開始前に過去migration 8本がstatus上M、diff/staged diffなし。D01: 11本のHEAD/index/raw/filtered一致、D02: update-index --refreshはexit1。利用者承認D03: indexバックアップ・対象8本のみ再登録、前後11/11 identity、index entries・staged diff確認PASS、TrackedChangeCount=0。実内容変更なし、Gitの表示不整合の詳細原因未確定。証跡 Backups/hakomokuroku/GC-R01-I2-06-A-V03-01-D03/20270101-193532-055/verification.log。
+- A-V03-01初回: Backups/hakomokuroku/GC-R01-I2-06-A-V03/20270101-193707-380。normalの固定依存・Prisma generate/migrate deployまでPASS、Next build FAIL、共有前提不成立により6件FAIL（0 PASS、cancel/skip/todo=0、241966.942 ms、exit1）。instrumented build・実HTTP未到達。既受入I2-05は維持し、今回の再検証は未受入。
+- 同root内D04〜D09の段階診断（保存物の個別再検査なし）。D04: 新規隔離normal-source、stage/依存/Prisma PASS、Next build FAIL、STATIC_GENERATION_ERROR、4449 bytes、SecretScan PASS。D05: 同隔離root、Next 14.2.5、buildのみexit1、timeout/launch failureなし、10965 bytes、SecretScan PASS、/api/user/iconのpage data収集失敗。D06: コンパイル済みroute moduleのロードのみexit1、412 bytes、SecretScan PASS、Prisma 6.18.0生成client default.jsからの #main-entry-point 解決がERR_PACKAGE_IMPORT_NOT_DEFINED。D07: PowerShellでは隔離生成ファイルを検出できず、D08でNodeから通常/拡張パスとも読取成功、開発側とmanifest/default.js/schema.prismaのSHA256一致、imports定義あり。index.jsの差は原因と断定しない。開発/隔離default.jsの物理パス長185/268、package.jsonは187/270、開発側解決PASS、隔離側は通常/拡張ともFAIL。D09: 同じ隔離生成物の物理268文字FAIL、Q:直接146文字PASS、Q:経由application解決は長い物理268文字に戻りFAIL。D08/D09診断自体exit0。長い物理パスに依存するNode package import解決不成立を実測（全buildのその他原因排除までは未証明）。
+- 利用者承認: SUBST、拡張パス、依存更新、生成物修正、業務コード変更ではなく短い実物理パスを採用。共通Backups/hakomokuroku直下の新規 A3-001、A3-002…を使用し、再利用・上書きせず、proof-manifest.jsonに正式検証ID/工程/対象commit/物理root/日時を記録。root/tempをTEMP/TMP/TMPDIRに、rootとexact HEADをMFA_I2_PROOF_ROOT/COMMITに設定し実行後復元。従前証跡・未追跡物は削除しない。開始前の空き容量を確認（D05終了時4,594,855,936 bytes。再試行の暫定下限4 GiBは運用上の目安であり容量保証ではない）。不足時は停止し利用者確認。
+- 新HEADでA-V03-01を新規rootから再実行し、既存6件の全PASS、fail/cancel/skip/todo=0、exit0を要求。結果確認後にA-V03-02の13件へ進む。A-V03全体・A全体/B〜E/I2/I3/I4・実DB移行/GC/公開は未受入。既受入I1/I2-04/I2-05/A-V02を維持。実装・schema/migration/lockfile・テスト契約変更なし、HLDocS validator未実施。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
