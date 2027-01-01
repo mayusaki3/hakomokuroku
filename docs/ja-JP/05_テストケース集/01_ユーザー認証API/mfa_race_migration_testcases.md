@@ -1194,6 +1194,15 @@ A-V02実装済み、Windows GREEN/4指標/回帰確認待ち。既受入I1/I2-04
 - 合成Linux部分Git checkout Node v24.24.0：3 mjs構文・Git whitespace check PASS、14件中2 PASS/12限定RED、326.183809 ms、exit1、cancel/skip/todo=0。誤commit負対照14件Checkout identity mismatch、期待RED markerなし、exit1。Windows/Vitest/Istanbul・実HTTP未実施。Windows B-V01-02は新HEAD・新規短縮物理root B1-002以降/専用temp、Node TAP mfa-i2-admission-phase.selftest.mjs、上記内訳・exit1・全エラーの限定を確認する。
 - 実装/既存テスト/依存/業務コード/schema/migration/lockfile変更なし。B-V01全体未受入、残るbridge/route/CLI/oracle/HTTP82先行テスト・RED確認後まで実装しない。単体最終GREENの対象4指標100%を維持。A/I1/I2-04/I2-05既受入維持、B〜E/I2/I3/I4/実DB移行/GC/公開未受入、HLDocS validator未実施。
 
+#### 4.16.35 GC-R01-I2-06-B-V01-02 PASS・B-V01-03 bridge/adapter先行単体テスト（2027-01-02）
+
+- 利用者提示Windows B-V01-02ログ：対象 5964860278cb8ecc223236ef654d8ac95d1584de、Node v24.15.0/pnpm 9.15.9、証跡 Backups/hakomokuroku/B1-002。14件、2 PASS/12期待RED、3177.5544 ms、exit1、cancel/skip/todo=0。ADMISSION_CONTEXT_MISSING 11、ADMISSION_RELEASE_MISSING 1、TotalErrors 12、TestCountCheck/ExpectedRedCheck/B-V01-02 PASS。保存物の個別再検査なし。先行RED工程のみ受入。
+- B-V01-03：既存通常/試験adapterに内部 getMfaAdmissionControl(request) を追加する契約。通常はrequest/bridgeを一切読まずnull。試験は既存内部capabilityから bridge.openAdmission(token,method/route/group/requestId) を一回呼びcontextまたはnullを返し、例外を伝播。旧getMfaTestControl契約は維持。phaseは公開headerで選ばない。
+- 既存 mfa-i2-control-gate.mjs に createAdmissionBridge({gate,controlDir,claimAdmission,readyAndWaitOwned}) を設ける内部契約（実運用では実gate/所有file操作を接続、単体では注入境界のみdouble）。attachRequest(token,response) は実listenerがauthorize後・handler前に要求と結び付け、response close/handler finallyに対応する冪等async finalizerを返す。openAdmissionは未結合/不正/再利用tokenを拒否、consumeAdmissionによるphase束縛を要求し、一回claim。旧形式は正規legacy consumeと既存待機のみでnull。claim中のcloseも遅延contextを破棄しrouteへ返さない。bridge.closeは全context取消・gate revoke、statusはactiveCapabilities/activeContexts/activeWaitersの数値のみ。実listenerでのhook/IPC/bridge除去・実peer・process横断は後続の検証対象。公開API・業務データは不変。
+- 新規 mfa-i2-admission-bridge-cases.mjs / .selftest.mjs / .spec.mjs（同一番号・static target import）。U04-P01/P02 旧normal・旧instrumented互換2 PASS。U04-01〜03 新adapterの無制御/認可/厳密context・戻り値/例外、U04-04〜10 結合一回取得・未結合/偽token/legacy・close取消・claim中close・claim異常・shutdown・要求分離。12件、期待RED 10（ADMISSION_ADAPTER_MISSING 3、ADMISSION_BRIDGE_MISSING 7）。
+- 合成Linux部分Git checkout Node v24.24.0：3 mjs構文・Git whitespace check PASS、12件中2 PASS/10期待RED、522.023988 ms、exit1、cancel/skip/todo=0。誤commit負対照12件Checkout identity mismatch、期待RED marker 0、exit1。合成依存・response EventEmitterによる単体であり実listener/Next/socketは未実行。Windows B-V01-03は新HEAD・新規短縮物理root B1-003以降/専用temp、Node TAP mfa-i2-admission-bridge.selftest.mjs、上記件数/限定エラー/exit1を照合。
+- 既存コード/テスト/依存/schema/migration/lockfile変更なし。B-V01全体・実装・coverage・route/CLI/oracle/HTTP82先行テスト未完了。A/I1/I2-04/I2-05既受入維持、B〜E/I2/I3/I4/実DB移行/GC/公開未受入、HLDocS validator未実施。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
