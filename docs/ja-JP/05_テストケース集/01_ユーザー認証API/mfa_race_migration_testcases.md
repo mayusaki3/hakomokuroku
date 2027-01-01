@@ -1177,6 +1177,15 @@ A-V02実装済み、Windows GREEN/4指標/回帰確認待ち。既受入I1/I2-04
 - B-V01：承認された契約の先行テスト・限定期待RED。旧機能互換は既存PASS維持、新規契約のみの未実装/明示的assertを分類（OS/依存/実build失敗をREDとしない）。既存実装ファイルが存在するためAのTARGET_NOT_IMPLEMENTEDを全件へ流用しない。B-V02：実装後、単体GREEN/4指標100%、I2既存33/36、A46 Node/Vitest、I1回帰129/17、型検査（変更に伴う追加caseは別集計）。B-V03：実Next両build、既存V04 6/6、A13/13、B追加12/12および既存70/70（1反復、別集計、必要に応じ分割実行し全ID照合）、fail/cancel/skip/todo=0、exit0、非機密証跡・全child終了。Bの最終テスト件数は承認後の先行テスト固定で確定。各独立実行で新規短縮実物理Backups root（例 B3-001、4 GiB暫定開始条件、専用temp、manifestで正式番号/commit/日時を記録）、環境復元・旧証跡保持。B-V03の全条件成立までB未受入。
 - 設計案のみ。テスト/実装/実測・HLDocS validator未実施。AおよびI1/I2-04/I2-05の既受入維持。B〜E/I2全体/I3/I4・実DB移行/GC/公開は未承認。
 
+
+#### 4.16.33 GC-R01-I2-06-B-V01-01 承認・受付phase認可先行単体テスト（2027-01-02）
+
+- 利用者A承認により4.16.32詳細設計を確定。B-V01は段階化し、01：gate/phase認可単体・既存70対応表固定、02以降：context/claim/phase待機/取消/bridge・route・CLI/oracle単体、追加実HTTP12・既存70の先行コードと限定RED。今回は01のみ。新規制御の実装・既存テスト変更は行わない。
+- 先行契約（prefix MFA-RACE-027-I2-B-）：U01-P01〜P03（legacy互換、未認可fixture非干渉、偽内部header除去）とU05-P01（145一覧・70対応表）計4 PASS必須。U01-01〜03（pre/post/bothのphase束縛）、U01-04〜14（不正JSON、array、未知phase、余分key、非string、過大、欠落phase、null、hardlink、directory、reissue route）、U02-01（context束縛・一回消費・legacy降格拒否）計15件を先行作成。全19件。U01-01〜03/U02-01では既存gateのconsumeAdmission(token, context)追加契約（成功は{phase}のみ、無効/異context/再利用はnull、既存consumeで新phaseを消費不可）を要求する。これは要求限定context取得への内部gate APIであり、公開APIではない。
+- 新規コード mfa-i2-admission-gate-cases.mjs、mfa-i2-admission-gate.selftest.mjs（Node）、mfa-i2-admission-gate.spec.mjs（Vitest、static target import）、fixtures-b-scenario-list.json（4.16.32 R01〜70を既存145一覧から名前/親IDとともに完全列挙）。単体対象は既存mfa-i2-control-gate.mjs（既存対象4指標100%を最終GREEN時維持）。今後の追加単体対象・番号は後続B-V01で固定。実HTTP82件は未作成・未実行。
+- 合成Linux Git checkout Node v24.24.0：3 mjs構文・git diff --check PASS、実gateに対し19件、4 PASS/15 FAIL、cancel/skip/todo=0、428.607243 ms、exit1。B_EXPECTED_RED: ADMISSION_PHASE_CONSUME_MISSING 4件、ADMISSION_FIXTURE_NOT_REJECTED 11件のみ。誤commit負対照は19件Checkout identity mismatch、期待RED marker 0、exit1。依存なしの部分checkout実測でありWindows実repo・Vitest/Istanbul・実build/HTTP未測定。
+- Windows B-V01-01は新HEAD・新規短縮物理Backups root（B1-001以降）/専用temp・exact commit、Node TAP mfa-i2-admission-gate.selftest.mjs。上記4 PASS/15限定RED、特定marker件数・exit1、cancel/skip/todo=0を照合し、他のエラーはNG。B-V01全体は未受入、後続テスト完成・RED判定後までB-V02実装不可。A/I1/I2-04/I2-05既受入維持、B〜E/I2全体/I3/I4・実DB移行/GC/公開未受入。HLDocS validator未実施。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

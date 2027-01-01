@@ -1,0 +1,352 @@
+[
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R01",
+    "scenario": "valid-simultaneous",
+    "ids": "001/007/009/014"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R02",
+    "scenario": "valid-a-first",
+    "ids": "002/007/014"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R03",
+    "scenario": "valid-b-first",
+    "ids": "007/014"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R04",
+    "scenario": "replay-distinct",
+    "ids": "003/015"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R05",
+    "scenario": "replay-used",
+    "ids": "003/021c"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R06",
+    "scenario": "mixed-simultaneous",
+    "ids": "005/010/013"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R07",
+    "scenario": "mixed-invalid-first",
+    "ids": "005/011"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R08",
+    "scenario": "mixed-valid-first",
+    "ids": "005/012/017"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R09",
+    "scenario": "same-challenge-valid",
+    "ids": "021a"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R10",
+    "scenario": "same-challenge-mixed",
+    "ids": "021b"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R11",
+    "scenario": "used-unconsumed",
+    "ids": "021c"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R12",
+    "scenario": "guard-totp-a-post",
+    "ids": "022a"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R13",
+    "scenario": "guard-totp-a-pre",
+    "ids": "022a"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R14",
+    "scenario": "guard-totp-b-post",
+    "ids": "022b"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R15",
+    "scenario": "guard-totp-b-pre",
+    "ids": "022b"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R16",
+    "scenario": "guard-totp-c-post",
+    "ids": "022c"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R17",
+    "scenario": "guard-totp-c-pre",
+    "ids": "022c"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R18",
+    "scenario": "guard-totp-d-post",
+    "ids": "022d"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R19",
+    "scenario": "guard-totp-d-pre",
+    "ids": "022d"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R20",
+    "scenario": "guard-totp-e-post",
+    "ids": "022e"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R21",
+    "scenario": "guard-totp-e-pre",
+    "ids": "022e"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R22",
+    "scenario": "guard-totp-f-post",
+    "ids": "022f"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R23",
+    "scenario": "guard-totp-f-pre",
+    "ids": "022f"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R24",
+    "scenario": "guard-totp-g-post",
+    "ids": "022g"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R25",
+    "scenario": "guard-totp-h-post",
+    "ids": "022h"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R26",
+    "scenario": "guard-totp-h-pre",
+    "ids": "022h"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R27",
+    "scenario": "guard-totp-i-post",
+    "ids": "022i"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R28",
+    "scenario": "guard-totp-i-pre",
+    "ids": "022i"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R29",
+    "scenario": "guard-totp-j-post",
+    "ids": "022j"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R30",
+    "scenario": "guard-totp-j-pre",
+    "ids": "022j"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R31",
+    "scenario": "guard-totp-k-post",
+    "ids": "022k"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R32",
+    "scenario": "guard-totp-k-pre",
+    "ids": "022k"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R33",
+    "scenario": "guard-totp-l-post",
+    "ids": "022l"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R34",
+    "scenario": "guard-totp-m-post",
+    "ids": "022m"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R35",
+    "scenario": "guard-totp-m-pre",
+    "ids": "022m"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R36",
+    "scenario": "guard-totp-n-post",
+    "ids": "022n"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R37",
+    "scenario": "guard-j-absent-post",
+    "ids": "022j"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R38",
+    "scenario": "guard-j-absent-pre",
+    "ids": "022j"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R39",
+    "scenario": "guard-j-absent-totp-post",
+    "ids": "022j"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R40",
+    "scenario": "guard-j-absent-totp-pre",
+    "ids": "022j"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R41",
+    "scenario": "guard-a-post",
+    "ids": "022a/026(partial)"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R42",
+    "scenario": "guard-a-pre",
+    "ids": "022a/026(partial)"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R43",
+    "scenario": "guard-b-post",
+    "ids": "022b/026(partial)"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R44",
+    "scenario": "guard-b-pre",
+    "ids": "022b/026(partial)"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R45",
+    "scenario": "guard-c-post",
+    "ids": "022c"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R46",
+    "scenario": "guard-c-pre",
+    "ids": "022c"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R47",
+    "scenario": "guard-d-post",
+    "ids": "022d"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R48",
+    "scenario": "guard-d-pre",
+    "ids": "022d"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R49",
+    "scenario": "guard-e-post",
+    "ids": "022e"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R50",
+    "scenario": "guard-e-pre",
+    "ids": "022e"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R51",
+    "scenario": "guard-f-post",
+    "ids": "022f"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R52",
+    "scenario": "guard-f-pre",
+    "ids": "022f"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R53",
+    "scenario": "guard-g-post",
+    "ids": "022g"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R54",
+    "scenario": "guard-h-post",
+    "ids": "022h"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R55",
+    "scenario": "guard-h-pre",
+    "ids": "022h"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R56",
+    "scenario": "guard-i-post",
+    "ids": "022i"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R57",
+    "scenario": "guard-i-pre",
+    "ids": "022i"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R58",
+    "scenario": "guard-j-post",
+    "ids": "022j"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R59",
+    "scenario": "guard-j-pre",
+    "ids": "022j"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R60",
+    "scenario": "guard-k-post",
+    "ids": "022k"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R61",
+    "scenario": "guard-k-pre",
+    "ids": "022k"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R62",
+    "scenario": "guard-l-post",
+    "ids": "022l"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R63",
+    "scenario": "guard-m-post",
+    "ids": "022m"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R64",
+    "scenario": "guard-m-pre",
+    "ids": "022m"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R65",
+    "scenario": "guard-n-post",
+    "ids": "022n"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R66",
+    "scenario": "lock-sequential-rollover",
+    "ids": "004(partial)"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R67",
+    "scenario": "lock-failure-first",
+    "ids": "018a"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R68",
+    "scenario": "lock-reset-middle",
+    "ids": "018b"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R69",
+    "scenario": "lock-success-first",
+    "ids": "018c"
+  },
+  {
+    "caseId": "MFA-RACE-027-I2-S08-B-R70",
+    "scenario": "admission-before-read",
+    "ids": "008"
+  }
+]

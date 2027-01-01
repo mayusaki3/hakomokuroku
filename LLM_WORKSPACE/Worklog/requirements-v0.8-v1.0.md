@@ -1854,3 +1854,12 @@ URLは格納しない。
 - 利用者承認によりB詳細設計着手。develop c3d47f58ea5310b817657b80a4aa302dbc4076de のAPI7.1〜7.7、現行route/policy/writer、通常/試験adapter、gate/files/listener/harness、A foundation、snapshot runner/145一覧・既存oracle照合。現行の受付後候補確定〜writer開始前が追加停止点。受付認証判定・最終guard・schema/migration・公開API不変。
 - 詳細4.16.32にB-REQ-01〜08、追加実HTTP B-01〜12、既存B-R01〜70（競合11、guard54、lock4、受付前1）の設計案、U01〜05及びB-V01〜03を追加。推奨：一回capability由来の要求限定context、所有固定phase fixture（pre/post/both）、既存受付前互換、phase別marker・原子的claim、有限wait/取消、独立writerと候補保持、Aの所有/非漏洩を維持。新規のphase/marker/CLI仕様・件数は詳細案として利用者承認待ち。最終clock/retry/fault/C、reissue/D、全回帰/Eは別工程。
 - 設計のみ、実装/先行テストコード/実測/HLDocS validator未実施。A/I1/I2-04/I2-05受入維持。B〜E/I2全体/I3/I4/実DB移行/GC/公開未受入。承認後B-V01先行テスト固定へ。
+
+
+### 21.89 GC-R01-I2-06-B-V01-01 承認・受付phase認可先行単体テスト（2027-01-02）
+
+- 利用者A承認により4.16.32詳細設計を確定。B-V01は段階化し、01：gate/phase認可単体・既存70対応表固定、02以降：context/claim/phase待機/取消/bridge・route・CLI/oracle単体、追加実HTTP12・既存70の先行コードと限定RED。今回は01のみ。新規制御の実装・既存テスト変更は行わない。
+- 先行契約（prefix MFA-RACE-027-I2-B-）：U01-P01〜P03（legacy互換、未認可fixture非干渉、偽内部header除去）とU05-P01（145一覧・70対応表）計4 PASS必須。U01-01〜03（pre/post/bothのphase束縛）、U01-04〜14（不正JSON、array、未知phase、余分key、非string、過大、欠落phase、null、hardlink、directory、reissue route）、U02-01（context束縛・一回消費・legacy降格拒否）計15件を先行作成。全19件。U01-01〜03/U02-01では既存gateのconsumeAdmission(token, context)追加契約（成功は{phase}のみ、無効/異context/再利用はnull、既存consumeで新phaseを消費不可）を要求する。これは要求限定context取得への内部gate APIであり、公開APIではない。
+- 新規コード mfa-i2-admission-gate-cases.mjs、mfa-i2-admission-gate.selftest.mjs（Node）、mfa-i2-admission-gate.spec.mjs（Vitest、static target import）、fixtures-b-scenario-list.json（4.16.32 R01〜70を既存145一覧から名前/親IDとともに完全列挙）。単体対象は既存mfa-i2-control-gate.mjs（既存対象4指標100%を最終GREEN時維持）。今後の追加単体対象・番号は後続B-V01で固定。実HTTP82件は未作成・未実行。
+- 合成Linux Git checkout Node v24.24.0：3 mjs構文・git diff --check PASS、実gateに対し19件、4 PASS/15 FAIL、cancel/skip/todo=0、428.607243 ms、exit1。B_EXPECTED_RED: ADMISSION_PHASE_CONSUME_MISSING 4件、ADMISSION_FIXTURE_NOT_REJECTED 11件のみ。誤commit負対照は19件Checkout identity mismatch、期待RED marker 0、exit1。依存なしの部分checkout実測でありWindows実repo・Vitest/Istanbul・実build/HTTP未測定。
+- Windows B-V01-01は新HEAD・新規短縮物理Backups root（B1-001以降）/専用temp・exact commit、Node TAP mfa-i2-admission-gate.selftest.mjs。上記4 PASS/15限定RED、特定marker件数・exit1、cancel/skip/todo=0を照合し、他のエラーはNG。B-V01全体は未受入、後続テスト完成・RED判定後までB-V02実装不可。A/I1/I2-04/I2-05既受入維持、B〜E/I2全体/I3/I4・実DB移行/GC/公開未受入。HLDocS validator未実施。
