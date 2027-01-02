@@ -179,3 +179,110 @@ export async function createRequestGate(cfg) {
     close() { closed = true; registry.clear(); },
   };
 }
+
+/**
+ * Own the lifetime of each authorized request in the private listener.
+ * The attached response, not public headers, determines cancellation.
+ * @param {object} deps Real request gate, owned path, and file-layer operations.
+ * @returns {object} Attach/open/wait/finalize/status/shutdown controls.
+ */
+export function createAdmissionBridge({ gate, controlDir, claimAdmission, readyAndWaitOwned }) {
+  const requests = new Map();
+  let closed = false, shutdown;
+
+  /** Bind one token before dispatch. Return an idempotent async finalizer. */
+  function attachRequest(token, response) {
+    if (closed || requests.has(token)) throw new Error('I2 unavailable request binding');
+    if (response.destroyed || response.writableEnded) {
+      gate.discard(token);
+      throw new Error('I2 response already ended');
+    }
+    const entry = { ended: false, pending: null, handle: null, legacy: false, finishing: null };
+    function finish() {
+      if (entry.finishing) return entry.finishing;
+      entry.ended = true;
+      gate.discard(token);
+      response.removeListener('close', onClose);
+      entry.finishing = (async () => {
+        // Consume a pending failure only here; the original opener sees it.
+        if (entry.pending) await entry.pending.catch(() => {});
+        if (entry.handle) await entry.handle.close();
+        requests.delete(token);
+      })();
+      return entry.finishing;
+    }
+    function onClose() {
+      // Handler finally and shutdown await the same promise and see failures.
+      void finish().catch(() => {});
+    }
+    entry.finish = finish;
+    requests.set(token, entry);
+    response.once('close', onClose);
+    return finish;
+  }
+
+  /** Obtain a still-active attached request, never create one from headers. */
+  function bound(token) {
+    const entry = requests.get(token);
+    return closed || !entry || entry.ended ? null : entry;
+  }
+
+  /** Legacy authority remains a separate, one-use barrier contract. */
+  async function waitBeforeAdmission(token, context) {
+    const entry = bound(token);
+    if (!entry || !gate.consume(token, context)) return;
+    entry.legacy = true;
+    entry.pending = Promise.resolve().then(() => readyAndWaitOwned({
+      controlDir, group: context.group, requestId: context.requestId, timeoutMs: 10000,
+    }));
+    try { await entry.pending; }
+    finally { entry.legacy = false; }
+  }
+
+  /** Consume phase authority once; late claims never escape a closed request. */
+  async function openAdmission(token, context) {
+    const entry = bound(token);
+    if (!entry) return null;
+    const authority = gate.consumeAdmission(token, context);
+    if (!authority) {
+      await waitBeforeAdmission(token, context);
+      return null;
+    }
+    entry.pending = (async () => {
+      entry.handle = await claimAdmission({
+        controlDir, group: context.group, requestId: context.requestId,
+        phase: authority.phase, timeoutMs: 10000,
+      });
+    })();
+    await entry.pending;
+    if (entry.ended) {
+      await entry.finishing;
+      return null;
+    }
+    return entry.handle;
+  }
+
+  /** Count only private lifecycle metadata, not tokens or candidate data. */
+  function status() {
+    let activeContexts = 0, activeWaiters = 0;
+    for (const entry of requests.values()) {
+      if (entry.handle) {
+        activeContexts++;
+        activeWaiters += entry.handle.status().activeWaiters;
+      }
+      if (entry.legacy) activeWaiters++;
+    }
+    return { activeCapabilities: gate.size(), activeContexts, activeWaiters };
+  }
+
+  /** Revoke authority and await every attached request's cleanup. */
+  function close() {
+    if (!shutdown) {
+      closed = true;
+      gate.close();
+      shutdown = Promise.all([...requests.values()].map(entry => entry.finish())).then(() => {});
+    }
+    return shutdown;
+  }
+  return Object.freeze({ attachRequest, openAdmission, waitBeforeAdmission, status, close });
+}

@@ -8,8 +8,8 @@ import { createServer } from 'node:http';
 import { resolve, join, relative } from 'node:path';
 import { lstat, realpath, readFile } from 'node:fs/promises';
 import next from 'next';
-import { createRequestGate } from './mfa-i2-control-gate.mjs';
-import { readyAndWaitOwned } from './mfa-i2-control-files.mjs';
+import { createRequestGate, createAdmissionBridge } from './mfa-i2-control-gate.mjs';
+import { readyAndWaitOwned, claimAdmission } from './mfa-i2-control-files.mjs';
 
 const HOST = '127.0.0.1';
 const INTERNAL = 'x-mfa-i2-capability';
@@ -63,21 +63,25 @@ function reject(res, status, error) {
 
 /** Accept actual socket peer before invoking the Next handler. */
 async function handle(req, res) {
-  let token;
-  const discard = () => { if (token !== undefined) gate.discard(token); };
-  res.once('close', discard);
+  let token, finalize;
   try {
     if (stopping || !handler) return reject(res, 503, 'unavailable');
     const result = await gate.authorize(req);
     if (result.kind === 'denied') return reject(res, 403, 'forbidden');
     if (result.kind === 'control') token = req.headers[INTERNAL];
-    if (res.destroyed) return;
+    if (res.destroyed || res.writableEnded) return;
+    if (token !== undefined) finalize = bridge.attachRequest(token, res);
     await handler(req, res);
   } catch {
     reject(res, 500, 'internal_error');
   } finally {
-    discard();
-    res.removeListener('close', discard);
+    // Close also handles a disconnected response; both paths share one finalizer.
+    try {
+      if (finalize) await finalize();
+      else if (token !== undefined) gate.discard(token);
+    } catch {
+      reject(res, 500, 'internal_error');
+    }
   }
 }
 
@@ -93,8 +97,12 @@ function send(message) {
 async function shutdown() {
   if (stopping) return;
   stopping = true;
-  if (gate) gate.close();
-  if (bridge && globalThis[BRIDGE] === bridge) delete globalThis[BRIDGE];
+  try {
+    if (bridge) await bridge.close();
+    else if (gate) gate.close();
+  } finally {
+    if (bridge && globalThis[BRIDGE] === bridge) delete globalThis[BRIDGE];
+  }
   if (server?.listening) {
     const closed = new Promise((ok, fail) => server.close(error => error ? fail(error) : ok()));
     server.closeAllConnections();
@@ -115,14 +123,7 @@ async function main() {
   const cfg = await configuration();
   gate = await createRequestGate(cfg);
   if (Object.hasOwn(globalThis, BRIDGE)) throw new Error('Bridge already installed');
-  bridge = Object.freeze({
-    async waitBeforeAdmission(token, context) {
-      // The registry, not caller-provided headers, is authoritative.
-      if (!gate.consume(token, context)) return;
-      await readyAndWaitOwned({ controlDir: cfg.controlDir, group: context.group,
-        requestId: context.requestId, timeoutMs: 10000 });
-    },
-  });
+  bridge = createAdmissionBridge({ gate, controlDir: cfg.controlDir, claimAdmission, readyAndWaitOwned });
   Object.defineProperty(globalThis, BRIDGE, { value: bridge, configurable: true });
   server = createServer((req, res) => { void handle(req, res); });
   await new Promise((ok, fail) => { server.once('error', fail); server.listen(0, HOST, ok); });
@@ -134,10 +135,10 @@ async function main() {
     if (!Number.isSafeInteger(message?.id) || stopping) return;
     try {
       if (message.kind === 'status') {
-        await send({ kind: 'reply', id: message.id, activeCapabilities: gate.size() });
+        await send({ kind: 'reply', id: message.id, ...bridge.status() });
       } else if (message.kind === 'stop') {
         await shutdown();
-        await send({ kind: 'reply', id: message.id, activeCapabilities: gate.size(),
+        await send({ kind: 'reply', id: message.id, ...bridge.status(),
           bridgePresent: Object.hasOwn(globalThis, BRIDGE) });
         await finish(0);
       }

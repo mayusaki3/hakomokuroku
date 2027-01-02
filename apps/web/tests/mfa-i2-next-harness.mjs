@@ -264,8 +264,10 @@ async function testServer(cfg, env) {
     ...identity, port,
     async status() {
       const result = await ask('status');
-      if (!Number.isSafeInteger(result.activeCapabilities) || result.activeCapabilities < 0) throw new Error('Invalid status');
-      return { activeCapabilities: result.activeCapabilities };
+      const { activeCapabilities, activeContexts, activeWaiters } = result;
+      if (![activeCapabilities, activeContexts, activeWaiters].every(value => Number.isSafeInteger(value) && value >= 0))
+        throw new Error('Invalid status');
+      return { activeCapabilities, activeContexts, activeWaiters };
     },
     async stop() {
       if (stopped) throw new Error('Server already stopped');
@@ -273,9 +275,11 @@ async function testServer(cfg, env) {
       try {
         const result = await ask('stop');
         const exited = await bounded(proc.closed, 15000, 'Instrumented child not closed');
-        if (exited.code !== 0 || proc.failed() || result.activeCapabilities !== 0 || result.bridgePresent !== false)
+        if (exited.code !== 0 || proc.failed() || result.activeCapabilities !== 0 || result.activeContexts !== 0 ||
+            result.activeWaiters !== 0 || result.bridgePresent !== false)
           throw new Error('Instrumented shutdown failed');
-        return { exited: proc.ended(), activeCapabilities: result.activeCapabilities, bridgePresent: result.bridgePresent };
+        return { exited: proc.ended(), activeCapabilities: result.activeCapabilities,
+          activeContexts: result.activeContexts, activeWaiters: result.activeWaiters, bridgePresent: result.bridgePresent };
       } catch (error) { await terminate(proc); throw error; }
     },
   };

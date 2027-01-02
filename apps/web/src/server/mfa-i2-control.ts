@@ -7,3 +7,11 @@
 export function getMfaTestControl(_request: Request): null {
   return null;
 }
+
+/** Request-local admission control is unavailable in the normal build.
+ * @param _request Ordinary authentication route request; never inspected.
+ * @returns null, without reading a bridge, headers, or environment.
+ */
+export function getMfaAdmissionControl(_request: Request): null {
+  return null;
+}

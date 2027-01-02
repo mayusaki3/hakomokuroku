@@ -266,4 +266,95 @@ export function registerAdmissionBridgeCases(test, targets) {
       stats(bridge, 0, 0, 0);
     });
   });
+  contract('U04-11', 'duplicate or closed response attachment cannot replace authority', async () => {
+    await withLifecycle(async ({ bridge, gate }) => {
+      gate.issue('a', context, 'pre');
+      const first = attach(bridge, 'a');
+      assert.throws(() => bridge.attachRequest('a', response()));
+      assert.equal(first.res.listenerCount('close'), 1);
+      gate.issue('b', context, 'post');
+      const dead = response(); dead.destroyed = true;
+      assert.throws(() => bridge.attachRequest('b', dead));
+      assert.equal(gate.size(), 1);
+      gate.issue('c', context, 'post');
+      const ended = response(); ended.writableEnded = true;
+      assert.throws(() => bridge.attachRequest('c', ended));
+      assert.equal(gate.size(), 1);
+      await first.finish();
+      await bridge.close();
+      assert.throws(() => bridge.attachRequest('d', response()));
+    });
+  });
+  contract('U04-12', 'legacy bridge waits only for bound authority, propagates failures', async () => {
+    const fault = new Error('synthetic legacy wait fault');
+    let calls = 0;
+    await withLifecycle(async ({ bridge, gate }) => {
+      gate.issue('old', context, null);
+      await bridge.waitBeforeAdmission('old', context);
+      assert.equal(calls, 0);
+      const bound = attach(bridge, 'old');
+      await bridge.waitBeforeAdmission('old', { ...context, requestId: 'wrong' });
+      assert.equal(calls, 0);
+      await assert.rejects(() => bridge.waitBeforeAdmission('old', context), e => e === fault);
+      assert.equal(calls, 1);
+      await bridge.waitBeforeAdmission('old', context);
+      assert.equal(calls, 1);
+      await bound.finish();
+    }, { readyAndWaitOwned: async () => { calls++; throw fault; } });
+  });
+  contract('U04-13', 'shutdown waits for pending claim and closes its late context', async () => {
+    const started = deferred(), pending = deferred(), c = phaseContext();
+    await withLifecycle(async ({ bridge, gate }) => {
+      gate.issue('a', context, 'post');
+      const bound = attach(bridge, 'a');
+      const opening = observe(bridge.openAdmission('a', context));
+      await started.promise;
+      const stopping = bridge.close();
+      pending.resolve(c.handle);
+      assert.equal((await opening).value, null);
+      await stopping;
+      await bound.finish();
+      assert.equal(c.closes, 1);
+    }, { claimAdmission: async () => { started.resolve(); return pending.promise; } });
+  });
+  contract('U04-14', 'adapter missing identifiers pass empty fields without deriving phase', async () => {
+    const acquire = getter(instrumented), calls = [];
+    const req = new Request('http://localhost' + route, { method: 'POST', headers: { [header]: 'a' } });
+    await withBridge({ openAdmission: async (token, ctx) => { calls.push({ token, ctx }); return null; } },
+      async () => assert.equal(await acquire(req), null));
+    assert.deepEqual(calls, [{ token: 'a', ctx: { ...context, group: '', requestId: '' } }]);
+  });
+  contract('U04-15', 'legacy pending wait is visible and finalizer awaits settlement', async () => {
+    const started = deferred(), pending = deferred();
+    await withLifecycle(async ({ bridge, gate }) => {
+      gate.issue('old', context, null);
+      const bound = attach(bridge, 'old');
+      const waiting = bridge.openAdmission('old', context);
+      await started.promise;
+      stats(bridge, 0, 0, 1);
+      const finishing = bound.finish();
+      pending.resolve();
+      assert.equal(await waiting, null);
+      await finishing;
+      stats(bridge, 0, 0, 0);
+    }, { readyAndWaitOwned: async () => { started.resolve(); await pending.promise; } });
+  });
+  contract('U04-16', 'response close failure remains observable and shutdown fails closed', async () => {
+    if (typeof gateTarget.createAdmissionBridge !== 'function') assert.fail('B_EXPECTED_RED: ADMISSION_BRIDGE_MISSING');
+    const controlDir = await mkdtemp(join(backupRoot, 'b-bridge-'));
+    const gate = gateDouble(), fault = new Error('synthetic close fault');
+    const item = phaseContext();
+    const bridge = gateTarget.createAdmissionBridge({ gate, controlDir,
+      claimAdmission: async () => ({ ...item.handle, close: async () => { throw fault; } }),
+      readyAndWaitOwned: async () => {},
+    });
+    gate.issue('a', context, 'pre');
+    const bound = attach(bridge, 'a');
+    await bridge.openAdmission('a', context);
+    bound.res.emit('close');
+    await assert.rejects(bound.finish(), error => error === fault);
+    await assert.rejects(bridge.close(), error => error === fault);
+    assert.equal(bound.res.listenerCount('close'), 0);
+    stats(bridge, 0, 1, 0);
+  });
 }
