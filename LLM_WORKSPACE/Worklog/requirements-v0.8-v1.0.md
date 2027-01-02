@@ -1901,3 +1901,12 @@ URLは格納しない。
 - 新規 mfa-i2-admission-oracle-cases.mjs / .selftest.mjs / .spec.mjs。U05-P02/P03 A selector/既存unlocked witness順序の2 PASS。U05-01〜04 固定70・個別ID・75非接続/不正引数・145改変拒否、U05-05〜06 checkpoint正負、07 guard正負、08〜09 failure/lock/rollover正負、10〜11 Recovery/TOTP成功正負。13件、期待RED11（ADMISSION_SELECTOR_MISSING 4、ADMISSION_ORACLE_MISSING 7）。既存U05-P01は変更なし。合成データの単体で実DB/HTTP/子process起動なし。
 - 合成Linux部分Git checkout Node v24.24.0：3 mjs構文/Git whitespace check PASS、13件中2 PASS/11期待RED、529.612202 ms、exit1、cancel/skip/todo=0。誤commit負対照13件Checkout identity mismatch、期待RED marker 0、exit1。Windows B-V01-05は新HEAD・新規短縮物理root B1-005以降/専用temp、Node TAP mfa-i2-admission-oracle.selftest.mjs、件数/限定理由/exit1照合。Windows/Vitest/Istanbul未測定。
 - 既存コード/テスト/依存/schema/migration/lockfile変更なし。B-V01全体、追加実HTTP12/既存70の先行コード・RED、実装、最終coverage、HLDocS validator未完了。A/I1/I2-04/I2-05既受入維持、B〜E/I2/I3/I4/実DB移行/GC/公開未受入。
+
+
+### 21.94 GC-R01-I2-06-B-V01-05 PASS・B-V01-06 追加実HTTP境界先行テスト（2027-01-02）
+
+- 利用者提示Windows B-V01-05ログ：88ffa169daa0045c50f7434675e269abb23bd478、Node v24.15.0/pnpm 9.15.9、証跡 Backups/hakomokuroku/B1-005。13件、2 PASS/11期待RED、7833.936 ms、exit1、cancel/skip/todo=0。ADMISSION_SELECTOR_MISSING 4、ADMISSION_ORACLE_MISSING 7、TotalErrors 11、TestCountCheck/ExpectedRedCheck/B-V01-05 PASS。保存物の個別再検査なし。先行REDのみ受入。
+- B-V01-06：新規 mfa-i2-admission-http.selftest.mjs に4.16.32の追加境界 S08-B-01〜12を番号付きで先行実装。Aの所有build/DB・child管理を再利用、各case別合成fixture・独立parent writer/read・実HTTPとW/状態oracle、固定phase marker、通常/非認可、負対照、取消/timeout、145/70 CLIと終了証跡を検査。既存70件の実HTTP接続は別工程。業務コード、既存テスト、依存、schema/migration/lockfile変更なし。
+- 未実装段階ではexact HEAD/追跡clean/所有外部root/既存target identityを検査後、releaseAdmissionPhase exportの欠落だけを B_EXPECTED_RED: ADMISSION_HTTP_PHASE_RELEASE_MISSING と判定してbuild前停止。12件すべて限定REDが期待値。実HTTPケース本体への到達・build・Prisma・依存不成立を合格扱いしない。GREENは既定のB-V03で実Next/実DB/12件全PASSを別途必須とする。
+- 合成Linux部分Git checkout Node v24.24.0：構文検査PASS、12件0 PASS/12期待RED、301.759878 ms、exit1、cancel/skip/todo=0。誤commit負対照12件Checkout identity mismatch、期待RED markerなし。実HTTP本体、Windows、実build、Istanbul未実行。Windows B-V01-06：新HEAD、新規短縮物理root B1-006以降/専用temp、Node TAP上記selftest、件数/エラー限定/exit1確認。
+- B-V01全体未受入、既存70件先行コード/REDとB-V02実装・100% coverage・B-V03実測は未完了。A/I1/I2-04/I2-05維持、B〜E/I2/I3/I4/実DB移行/GC/公開未受入、HLDocS validator未実施。

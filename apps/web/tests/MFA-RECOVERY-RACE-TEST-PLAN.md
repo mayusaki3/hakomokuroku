@@ -621,3 +621,14 @@ New mfa-i2-admission-oracle-cases.mjs/.selftest.mjs/.spec.mjs. U05-P02/P03 exist
 Synthetic Linux partial Git checkout Node v24.24.0: three syntax checks/Git whitespace check PASS; 13 tests, 2 PASS/11 bounded RED, 529.612202 ms, exit1, zero cancelled/skipped/todo. Wrong-commit negative control 13 identity failures, 0 expected RED marker, exit1. Windows B-V01-05 exact new HEAD, fresh short physical root B1-005 or later/owned temp, native TAP mfa-i2-admission-oracle.selftest.mjs; exact counts/reasons/exit1. Windows/Vitest/Istanbul unmeasured.
 
 No existing code/test/dependency/schema/migration/lockfile edits. Overall B-V01, additional HTTP12 and legacy70 test-first code/RED, implementation, final coverage and HLDocS validator incomplete. A/I1/I2-04/I2-05 retained; B–E/I2/I3/I4/production migration/GC/publication unaccepted. Detailed §4.16.37.
+
+
+### I2-06-B-V01-05 Windows expected RED PASS / B-V01-06 additional HTTP boundary contracts (2027-01-02)
+
+User Windows B-V01-05 at 88ffa169daa0045c50f7434675e269abb23bd478, Node v24.15.0/pnpm 9.15.9, Backups/hakomokuroku/B1-005: 13 tests, 2 PASS, 11 expected RED, 7833.936 ms, exit1, no cancelled/skipped/todo. ADMISSION_SELECTOR_MISSING 4; ADMISSION_ORACLE_MISSING 7; TotalErrors 11; TestCountCheck/ExpectedRedCheck/B-V01-05 PASS. Stored files not independently inspected. Accept test-first subgate only.
+
+B-V01-06 adds mfa-i2-admission-http.selftest.mjs, the twelve numbered S08-B-01–12 boundary contracts in §4.16.32. Reuse A owned build/DB/child foundation; real HTTP, separate synthetic fixtures, independent parent writer/read, committed-state/witness oracles, phase markers, normal/unauthorized controls, denial/timeout/cancellation, CLI inventory and cleanup. Legacy 70 real HTTP connections remain separate. No existing tests, business code, dependencies, schema/migrations/lockfile edited.
+
+Before implementation, validate exact HEAD, clean tracked status, disjoint owned root and existing targets; only absent releaseAdmissionPhase export is classified B_EXPECTED_RED: ADMISSION_HTTP_PHASE_RELEASE_MISSING before building. Expected 12 bounded RED. This is readiness-only, not execution of HTTP test bodies; dependency/build/other errors are never accepted as RED. B-V03 still requires actual paired builds and all twelve HTTP tests PASS. Synthetic Linux partial Git checkout Node v24.24.0: syntax PASS, 12 tests, 0 PASS/12 bounded RED, 301.759878 ms, exit1, no cancelled/skipped/todo. Wrong-commit negative control: 12 checkout identity failures and zero expected RED markers. HTTP bodies/Windows/build/Istanbul not executed. Windows new exact HEAD, fresh short root B1-006 or later, owned temp, native TAP on new selftest; verify counts/reasons/exit1.
+
+B-V01 overall, legacy70 test-first code/RED, implementation, final coverage, B-V03 and HLDocS validator incomplete. A/I1/I2-04/I2-05 retained; B–E/I2/I3/I4/production migration/GC/publication unaccepted. Detailed §4.16.38.
