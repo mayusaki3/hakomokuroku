@@ -20,6 +20,7 @@ const variants=['normal','instrumented'];
 const profiles={normal:['all-absent','mode-absent','enabled-looking'],instrumented:['enabled','disabled']};
 const maxCapture=8*1024*1024;
 const expectedInventory=JSON.parse(await readFile(new URL('./fixtures-a-scenario-list.json',import.meta.url),'utf8'));
+const admissionInventory=JSON.parse(await readFile(new URL('./fixtures-b-scenario-list.json',import.meta.url),'utf8'));
 const safetyNames=['normal','mode-absent','wrong-secret','missing-secret','malformed-group','malformed-id'].map(x=>'safety-'+x);
 const witnessNames=['_MfaRaceWitness','_MfaRaceWitness_challenge_claim','_MfaRaceWitness_counter_delete',
   '_MfaRaceWitness_counter_insert','_MfaRaceWitness_counter_update','_MfaRaceWitness_session_insert'];
@@ -67,6 +68,25 @@ export function selectFoundationScenarios(list,args) {
   const name=requested.length===1?requested[0].slice('--scenario='.length):null;
   assert.ok(name===null||safetyNames.includes(name),'FOUNDATION_SCENARIO_NOT_CONNECTED');
   return list.filter(x=>safetyNames.includes(x.scenario)&&(name===null||x.scenario===name));
+}
+
+/**
+ * Select the immutable 70 admission cases before any build/DB/process action.
+ * @param {object[]} list Full original 145-case inventory in original order
+ * @param {string[]} args Explicit admission selection arguments
+ * @returns {object[]} Independent copies of selected mapped IDs
+ */
+export function selectAdmissionScenarios(list,args) {
+  equal(list,expectedInventory,'Admission inventory mismatch');
+  assert.ok(Array.isArray(args)&&args.filter(x=>x==='--admission').length===1&&
+    args.filter(x=>x==='--list').length<=1&&
+    args.every(x=>x==='--admission'||x==='--list'||(typeof x==='string'&&x.startsWith('--scenario='))),
+    'Invalid admission arguments');
+  const requested=args.filter(x=>x.startsWith('--scenario='));
+  assert.ok(requested.length<=1,'Duplicate admission scenario');
+  const selected=requested.length===0?admissionInventory:admissionInventory.filter(x=>x.scenario===requested[0].slice('--scenario='.length));
+  assert.ok(selected.length>0,'ADMISSION_SCENARIO_NOT_CONNECTED');
+  return structuredClone(selected);
 }
 
 /** Confirm witness objects are exactly the intended six or entirely absent. */
@@ -353,4 +373,131 @@ export function checkRecoveryTransition({before,after,result,status,codeHash,cha
     equal(witness.map(r=>r.operation),['challenge_claim','session_insert','counter_update'],'Committed write order mismatch');
     assert.ok(witness[2].entityId===before.user.id,'Wrong reset witness identity');
   }
+}
+
+/** Compare independent peer/build state and prove prior committed witness rows
+ * were retained; sequence numbers are global, so gaps are legitimate.
+ * @param {object} v Independent before/after snapshots and witness arrays
+ * @returns {object[]} Ordered witness delta for the target user
+ */
+function admissionDelta(v) {
+  equal(v.controlAfter,v.controlBefore,'Peer state changed');
+  equal(v.controlWitnessAfter,v.controlWitnessBefore,'Peer witness changed');
+  equal(v.normalAfter,v.normalBefore,'Other build changed');
+  equal(v.normalWitnessAfter,v.normalWitnessBefore,'Other build witness changed');
+  equal(v.witnessAfter.slice(0,v.witnessBefore.length),v.witnessBefore,'Committed witness prefix changed');
+  let seq=0n;
+  for(const r of v.witnessAfter) {
+    assert.ok(typeof r.seq==='bigint'&&r.seq>seq,'Invalid witness sequence');
+    seq=r.seq;
+  }
+  return v.witnessAfter.slice(v.witnessBefore.length);
+}
+
+/** Verify exact set membership including cardinality, independent of order. */
+function sameMembers(actual,expected) {
+  equal([...actual].sort(),[...expected].sort(),'Checkpoint membership mismatch');
+}
+
+/**
+ * An admission checkpoint must show all expected markers, pending requests,
+ * and no target/peer/build/witness mutation before explicit release.
+ * @param {object} v Snapshot and independently observed marker/pending sets
+ */
+export function checkAdmissionCheckpoint(v) {
+  assert.ok(new Set(v.expectedReady).size===v.expectedReady.length,'Duplicate expected marker');
+  sameMembers(v.ready,v.expectedReady);
+  const pending=v.expectedReady.map(x=>x.split('.')[0]);
+  sameMembers(v.pending,pending);
+  equal(v.after,v.before,'Waiting request changed state');
+  equal(admissionDelta(v),[],'Waiting request committed');
+}
+
+/**
+ * A guard/control rejection cannot update any authentication row or witness.
+ * @param {object} v Independent baseline and observed rejection
+ */
+export function checkAdmissionRejection(v) {
+  assert.ok([401,403,404,429,500].includes(v.status),'Invalid guard status');
+  checkLoginResponse(v.result,v.status,v.status===403?'forbidden':undefined);
+  equal(v.after,v.before,'Rejection changed state');
+  equal(admissionDelta(v),[],'Rejection committed');
+}
+
+/** Time bounds are the observed request/release interval, not HTTP ordering. */
+function timeBounds(v) {
+  assert.ok(Number.isFinite(v.startAt)&&Number.isFinite(v.endAt)&&v.startAt<=v.endAt,'Invalid request interval');
+}
+function inInterval(date,start,end) {
+  const t=date.getTime();
+  return t>=start&&t<=end;
+}
+
+/** Exact witness row, excluding only its already verified sequence number. */
+function witnessRow(row,operation,entityId,oldCount=null,newCount=null,oldLock=null,newLock=null) {
+  equal(ignore(row,['seq']),{operation,entityId,oldCount,newCount,oldLock,newLock},'Unexpected committed witness');
+}
+
+/**
+ * Verify a single counted failure, including fifth-failure lock and expired
+ * lock rollover. Baseline is read after any independent writer commit.
+ * @param {object} v Independent observations, expected count and request interval
+ */
+export function checkAdmissionFailure(v) {
+  timeBounds(v);
+  const {before,after,startAt,endAt}=v;
+  const old=before.attempt, next=after.attempt;
+  const expired=old.lockedUntil!==null;
+  assert.ok(!expired||old.lockedUntil.getTime()<=startAt,'Failure began under live lock');
+  const count=expired?1:old.failCount+1;
+  assert.ok(count>=1&&count<=5&&count===v.expectedCount&&next.failCount===count,'Failure count mismatch');
+  assert.ok(v.status===(count===5?429:400),'Failure status mismatch');
+  checkLoginResponse(v.result,v.status);
+  if(count===5) assert.ok(next.lockedUntil!==null&&inInterval(next.lockedUntil,startAt+900000,endAt+900000),'Lock duration mismatch');
+  else assert.ok(next.lockedUntil===null,'Unexpected failure lock');
+  assert.ok(inInterval(next.updatedAt,startAt,endAt),'Attempt timestamp mismatch');
+  equal(ignore(next,['failCount','lockedUntil','updatedAt']),ignore(old,['failCount','lockedUntil','updatedAt']),'Unrelated attempt changed');
+  equal(ignore(after,['attempt']),ignore(before,['attempt']),'Failure changed unrelated rows');
+  const delta=admissionDelta(v);
+  assert.ok(delta.length===1,'Failure must commit exactly one row');
+  witnessRow(delta[0],'counter_update',before.user.id,old.failCount,count,old.lockedUntil,next.lockedUntil);
+}
+
+/**
+ * Verify successful recovery/TOTP login, exact committed rows, credential
+ * hashes and ordered claim/session/reset witness without emitting secrets.
+ * @param {object} v Independent baseline, HTTP result, factor and interval
+ */
+export function checkAdmissionSuccess(v) {
+  timeBounds(v);
+  const {before,after,result,factor,codeHash,challengeId,startAt,endAt}=v;
+  assert.ok(v.status===200,'Invalid success status');
+  checkLoginResponse(result,200);
+  assert.ok(factor==='recovery'||factor==='totp','Unknown success factor');
+  if(factor==='recovery') {
+    assert.ok(before.user.recoveryCodes.includes(codeHash),'Recovery candidate missing');
+    equal(after.user.recoveryCodes,before.user.recoveryCodes.filter(x=>x!==codeHash),'Recovery consumption mismatch');
+  } else {
+    assert.ok(codeHash===null,'TOTP must not consume recovery');
+    equal(after.user.recoveryCodes,before.user.recoveryCodes,'TOTP changed recovery codes');
+  }
+  assert.ok(before.challenges.some(c=>c.id===challengeId&&!c.used),'Challenge not eligible');
+  equal(after.challenges,before.challenges.map(c=>c.id===challengeId?{...c,used:true}:c),'Challenge result mismatch');
+  assert.ok(after.user.lastLoginAt>before.user.lastLoginAt&&inInterval(after.user.lastLoginAt,startAt,endAt),'Login timestamp mismatch');
+  equal(ignore(after.user,['recoveryCodes','lastLoginAt','updatedAt']),ignore(before.user,['recoveryCodes','lastLoginAt','updatedAt']),'Unrelated user changed');
+  assert.ok(after.attempt.failCount===0&&after.attempt.lockedUntil===null,'Success reset mismatch');
+  equal(ignore(after.attempt,['failCount','lockedUntil','updatedAt']),ignore(before.attempt,['failCount','lockedUntil','updatedAt']),'Unrelated attempt changed');
+  const session=added(before.sessions,after.sessions,'id'),device=added(before.devices,after.devices,'deviceId'),prefix=added(before.prefixes,after.prefixes,'prefix');
+  const value=name=>result.cookies.find(x=>x.startsWith(name+'=')).split(';')[0].slice(name.length+1);
+  const [deviceId,credential]=value('hk_device').split('.');
+  assert.ok(session.userId===before.user.id&&device.userId===before.user.id&&prefix.userId===before.user.id&&
+    session.revokedAt===null&&session.deviceId===deviceId&&device.deviceId===deviceId&&prefix.deviceId===deviceId&&
+    prefix.prefix===device.activePrefix&&prefix.retiredAt===null,'Session/device/prefix relation mismatch');
+  assert.ok(session.tokenHash===digest(value('hk_session'))&&device.credentialHash===digest(credential),'Credential hash mismatch');
+  assert.ok(inInterval(session.expiresAt,startAt+2592000000,endAt+2592000000),'Session expiry mismatch');
+  const delta=admissionDelta(v);
+  assert.ok(delta.length===3,'Success must commit exactly claim/session/reset');
+  witnessRow(delta[0],'challenge_claim',challengeId);
+  witnessRow(delta[1],'session_insert',session.id);
+  witnessRow(delta[2],'counter_update',before.user.id,before.attempt.failCount,0,before.attempt.lockedUntil,null);
 }
