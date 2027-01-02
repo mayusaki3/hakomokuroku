@@ -1320,6 +1320,13 @@ A-V02実装済み、Windows GREEN/4指標/回帰確認待ち。既受入I1/I2-04
 - 利用者承認A案D02：B3-D02新規同一長さ物理root、元証跡保持、現行stageSources/verifyStagedSources/prepareBuild通常版、合成値log guardと固定エラー分類のみ、専用temp。開始7741669376、stage145437 ms、pnpm version516、frozen dependencies79035、Prisma generate3319、migrate deploy1500、Next build32725 ms、全PASS、version/secret scan/tracked source PASS、capture24566 bytes、分類0、exit0。サンプル最小6231203840 bytes/5.80 GiB、終了6816014336 bytes、verification.log/diagnostic.log/diagnose.mjsを保持。初回case503893 msはD02 stage145437＋install制限360000＝505437 msに近く、初回install timeoutが有力な推定（直接原因/通信・容量要因は未確定）。D02は通常版準備診断のみで正式6件を代替しない。
 - B-V03-01-R1：現行ハーネス、lockfile/timeout/依存/業務実装不変、新規短縮物理root B3-R01/専用temp、正確新HEAD、開始空き4 GiB以上、両build・6/6・exit0・fail/cancel/skip/todo0・追跡不変を再確認。診断ログに基づく判断、保存ファイル直接再検査なし。今回文書のみ更新。B-V03全体/B〜E/I2/I3/I4/HLDocS validator/実DB移行/GC/公開未受入。
 
+### 4.16.53 GC-R01-I2-06-B-V03-01-R1 FAIL・D03診断PASS・R2計画（2027-01-02）
+
+- Windows利用者提示B-V03-01-R1（commit bef46d3cb9d61e0cd5592da4172949346094f8b1、B3-R01、Node v24.15.0/pnpm9.15.9、開始空き6904385536 bytes/6.43 GiB）：normal pnpm version PASS、frozen dependencies FAIL、Prisma/build/HTTP未到達。0/6、fail6、cancel/skip/todo0、exit1、初回case508405.0914 ms、全体509098.3009 ms、終了空き5381537792 bytes。タイムアウト推定は維持するが直接原因未確定。元証跡保持。
+- 利用者承認D03（同commit、B3-D03、開始12291424256 bytes/11.45 GiB）：正式node:test runnerに検証root外部ではなくroot内の診断preloadのみ追加。normal install close63683 ms、stdout3912/stderr0 bytes、instrumented close22927 ms、stdout1173/stderr0 bytes、両exit/close code0、signal null、エラー分類0、強制終了イベントなし。両pnpm version/frozen dependencies/Prisma generate/migrate deploy/Next build PASS、6/6、fail/cancel/skip/todo0、exit0、全体338569.9432 ms、TrackedSourceCheck PASS。install観測時の最小空き9821413376 bytes/9.15 GiB（全工程の最小値ではない）、終了10497564672 bytes/9.78 GiB。verification.log/test.log/diagnostic.mjs保持。利用者提示ログに基づく判定、保存ファイル直接再検査なし。
+- D03診断PASS、正式受入には算入しない。容量との関連は示唆されるが容量不足・ネットワーク・I/O・観測追加による条件差を分離しておらず、過去FAILの根本原因未確定。360000 ms制限の変更根拠なし。
+- 利用者承認A案B-V03-01-R2：診断preloadなし、現行runner/harness/lockfile/timeout/依存/業務実装不変、正確新HEAD、新規短縮物理root B3-R02/専用temp、manifest ID/commit/日時、開始空き10 GiB以上（今回の再検証条件のみ、恒久4 GiB基準変更ではない）、既存証跡保持。両実build・隔離DB/所有child・6/6・exit0・fail/cancel/skip/todo0・追跡不変・残存所有process0を確認。合格後にB-V03-02へ。今回文書のみ更新、R2未実施。B-V02以前の受入維持、B-V03全体/B〜E/I2/I3/I4/HLDocS validator/実DB移行/GC/公開未受入。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
