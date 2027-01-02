@@ -15,9 +15,14 @@ const policyPath = 'apps/web/src/server/mfa-login-policy.ts';
 /** Exact clean tracked target and independent evidence directory. */
 function preflight() {
   const repo = resolve(import.meta.dirname, '../../..');
+  // Preserve the declared ProcessEnv fields (including NODE_ENV) while
+  // removing inherited Git overrides from a private copy.
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (key.startsWith('GIT_')) delete env[key];
+  }
   const git = (args: string[]) => execFileSync('git', ['--no-replace-objects', ...args], {
-    cwd: repo, encoding: 'utf8', windowsHide: true,
-    env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
+    cwd: repo, encoding: 'utf8', windowsHide: true, env,
   }).trim();
   const commit = process.env.MFA_I2_PROOF_COMMIT ?? '';
   expect(commit).toMatch(/^[a-f0-9]{40}$/);
