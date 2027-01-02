@@ -1289,6 +1289,12 @@ A-V02実装済み、Windows GREEN/4指標/回帰確認待ち。既受入I1/I2-04
 - Windows利用者提示B-V02-05：commit 35a20eff355cbfc769690d4b800931cb575ee9c7、Node v24.15.0/pnpm 9.15.9/Vitest2.1.9、Backups/hakomokuroku/B2-005。01 native19+46=65/65、14179.8602 ms、exit0、fail/cancel/skip/todo0、件数/追跡ソース不変PASS。02 Vitest65/65（3 files）、15.37 s、exit0、対象foundation.mjsのみIstanbul Statements379/379・Functions93/93・Branch arms216/216、Lines含む4指標100%、全未実行0、対象一致/件数/追跡ソース不変/GC-R01-I2-06-B-V02-05 PASS。baseline-browser-mapping通知は非失敗、依存更新なし。提示ログに基づき05受入（保存証跡の直接再検査なし）。証跡01-verification.log、01-node-test.log、02-execution.log、02-verification.log、02-coverage/coverage-final.json。
 - 06は既承認総合単体・回帰・型検査を段階実行。新規短縮物理root B2-006/専用temp、exact HEAD、01 native I2旧33/B gate26/phase20/bridge19/oracle19/A46＝163件（同一実行で再照合）。02 Vitest I2旧36＋gate fault3＋B gate26/phase20/bridge19/oracle19/route15＋A46＋旧route27＝211件（10 files）、既存I2の6対象＋foundation＋routeの8対象を100%4指標で照合。03既存I1の9 suites129件・7対象4指標100%、04既存所有SQLite17件1反復、05全web tsc --noEmit --incremental false exit0。02・03の旧route27は重複実行として別集計、固有coverage対象計14。各exit0/no skips/追跡元ソース不変、対象集合厳密一致。06結果確認までB-V02全体未受入。B-V03実Next両build/既存6/A13/B追加12+既存70、HLDocS validator未実施。A/I1/I2-04/I2-05およびB-V02-01〜05受入維持、B全体・B〜E/I2/I3/I4/実DB移行/GC/公開未受入。
 
+### 4.16.48 GC-R01-I2-06-B-V02-06-01 D01・U03-10テスト修正（2027-01-02）
+
+- Windows B-V02-06-01（commit d205ff14c7fc6dcdc1ead03fd2915a548137631f、Backups/hakomokuroku/B2-006）native 162/163 PASS、1 FAIL、exit1、16658.3938 ms。U03-10で Phase unexpectedly succeeded。D01利用者提示証跡：b-phase-lCNqTI/group-a、claim/pre.ready/pre.release、release size3/nlink1、sentinelなし、NonemptyCandidates=1/LinkedCandidates=0、exit0。非空側で失敗したことを強く支持。ソース照合上、最終名への非空writeFileはopenとwriteの間に有効な空releaseを公開し得る。実際の瞬間の観測はなく、原因は推定。
+- U03-10のテストデータ構成のみ修正。同一所有group内の別名へ非空内容を書き終えた後renameで最終名に公開。ハードリンク側維持。両側の元assert、後続phase禁止・waiter/cleanup照合を維持し、エラー理由（非空/unsafe file）を厳密照合してtimeout等による誤合格を防止。実装・依存・schema/migration・合格条件・テスト件数不変。合成Linux部分Git checkout Node v24.24.0、phase native 20/20、exit0、fail/cancel/skip/todo0、722.964853 ms、構文PASS。正式Windows未検証。
+- 初回証跡保持、新規短縮物理root B2-006R1/専用temp、exact HEADで06-01 native全163件再実行（exit0/163 PASS/no skip/cancel/todo/追跡ソース不変）。結果確認後06-02以降へ。B-V02-01〜05受入維持、06/B-V02全体/B-V03/HLDocS validator未受入。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

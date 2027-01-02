@@ -3,7 +3,7 @@
  * Only synthetic files in a dedicated proof root; no database or HTTP access.
  */
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readdir, readFile, lstat, writeFile, link } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, lstat, writeFile, link, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -323,8 +323,16 @@ export function registerAdmissionPhaseCases(test, target) {
           const sentinel = join(f.dir, 'sentinel');
           await writeFile(sentinel, '');
           await link(sentinel, path);
-        } else await writeFile(path, 'bad', { flag: 'wx' });
-        failure(await wait.done);
+        } else {
+          // Publish only a completed invalid marker; opening the final name first
+          // can expose a valid empty release to the concurrent polling reader.
+          const staged = join(f.dir, 'invalid-release');
+          await writeFile(staged, 'bad', { flag: 'wx' });
+          await rename(staged, path);
+        }
+        const result = await wait.done;
+        failure(result);
+        assert.equal(result.error.message, linked ? 'I2 unsafe control file' : 'I2 nonempty admission marker');
         active(ctx, 0);
         await assert.rejects(async () => ctx.afterAdmission());
         assert.ok(!(await readdir(f.dir)).includes('req-a.post.ready'));
