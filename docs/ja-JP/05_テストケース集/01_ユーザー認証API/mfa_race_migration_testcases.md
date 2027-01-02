@@ -1244,6 +1244,13 @@ A-V02実装済み、Windows GREEN/4指標/回帰確認待ち。既受入I1/I2-04
 - Linux部分checkoutで新26＋旧33＋一時fault probe3＝62件中60 PASS、S03-P/S03-aの2件は実行環境networkInterfaces()がERR_SYSTEM_ERROR（uv_interface_addresses）でFAIL、exit1、skip/cancel/todo0。同実測V8 Lines/Branches/Functions各100%（Istanbul Statementsとは別であり正式受入不可）。Windowsは新HEAD・専用短縮Backups root B2-001/専用temp、Node新26/旧33の全PASS、Vitest新26＋既存36＋追加fault3＝65/65、対象gate 1ファイルのIstanbul4指標各100%、exit0、skipなし、正確なcoverage対象を要求。Windows実測後に02へ進む。
 - B-V02/B-V03全体・HLDocS validator未実施。A/I1/I2-04/I2-05受入維持、B〜E/I2/I3/I4・実DB移行/GC/公開未受入。
 
+#### 4.16.41 GC-R01-I2-06-B-V02-01 PASS・B-V02-02 phase/context実装（2027-01-02）
+
+- Windows利用者提示 B-V02-01-01 Node 26/26、02 既存33/33、03 Vitest 65/65（3 files）、exit0。gateのみIstanbul Statements/Branches/Functions/Lines各100%。当初03の件数抽出処理のみ誤判定、保存済み結果の再確認03-R1でCoverageFileCount=1、CoverageTarget=mfa-i2-control-gate.mjs、CoverageTargetCheckおよびGC-R01-I2-06-B-V02-01 PASS。指定commit 2c1554f03c2d50cf544718ac27dd67672deef06a、証跡 Backups/hakomokuroku/B2-001/coverage/coverage-final.json。利用者提示ログに基づく受入（保存ファイルの直接再検査なし）。Windowsの既存33件PASSにより前回Linux環境固有2件の未確認を解消。01受入。
+- B-V02-02：4.16.32/4.16.34で承認済みのowned phase/context実装のみ。mfa-i2-control-files.mjs に排他的空claim、固定pre/post marker、選択phaseのみ待機、遷移の一回性、10秒既定/1〜60000ms単調時計、AbortControllerによる取消、close完了時waiter0、空のregular単一link marker検証、旧新形式の同一ID切替・残留証跡拒否を実装。制御ファイルは保持。group/idは既存安全参照を再利用。既存clock機能とlegacy独立ID契約維持。bridge/listener/adapter/route/CLI、業務コード、依存、schema/migration/lockfile変更なし。
+- 既存14件維持。追加U02-07（既定timeout/即時close/未開始close）、U03-08〜12（旧新切替、残留marker、不正release、空claim/ready、claim後ready前release）、計20件。合成Linux部分Git checkout Node v24.24.0：旧targetで2 PASS/18限定RED（context missing 16/release missing 2）、exit1、421.351806 ms、新target 20/20 PASS、exit0、764.294156 ms、両cancel/skip/todo0、構文/変更ファイルwhitespace検査PASS。U03-12は実装後のcoverage補足、最終20件で旧target REDも再確認。既存33件との合計53中51 PASS、S03-P/S03-aは環境networkInterfaces ERR_SYSTEM_ERROR（uv_interface_addresses）、exit1、V8 line/function100%、branch99.22%。既存S05-f等Vitest fault未実行のため正式Istanbul受入不可。
+- Windows B-V02-02：新HEAD、新規短縮物理root B2-002、専用temp、Node新20/既存33、Vitest新20＋既存36＋gate追加fault3＝59件、対象control-files.mjsのみIstanbul4指標各100%、exit0、skipなし、対象集合一致。結果確認後03へ。B全体・実HTTP82件/実build・HLDocS validator未受入。A/I1/I2-04/I2-05維持、B〜E/I2/I3/I4/実DB移行/GC/公開未受入。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。

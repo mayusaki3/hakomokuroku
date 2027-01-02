@@ -264,4 +264,93 @@ export function registerAdmissionPhaseCases(test, target) {
       });
     });
   });
+  contract('U02-07', 'default timeout and immediate close leave no active waiter', async () => {
+    const f = await fixture();
+    await withContext(f, 'pre', async ctx => {
+      const wait = observe(ctx.beforeAdmission());
+      await ready(f, '.pre.ready');
+      await release(f, 'pre'); success(await wait.done);
+      await ctx.afterAdmission();
+    }, { ...f.ref, timeoutMs: undefined });
+    const g = await fixture();
+    await withContext(g, 'both', async ctx => {
+      const wait = observe(ctx.beforeAdmission());
+      await ctx.close(); failure(await wait.done);
+      await assert.rejects(async () => ctx.beforeAdmission());
+      await files(g, ['.admission.claim']);
+    });
+    const h = await fixture();
+    await withContext(h, 'post', async ctx => {
+      await ctx.close();
+      await assert.rejects(async () => ctx.beforeAdmission());
+      await files(h, ['.admission.claim']);
+    });
+  });
+  contract('U03-08', 'legacy and admission markers cannot switch protocol for an ID', async () => {
+    if (typeof target.claimAdmission !== 'function') assert.fail('B_EXPECTED_RED: ADMISSION_CONTEXT_MISSING');
+    const f = await fixture();
+    const wait = observe(target.readyAndWaitOwned(f.ref));
+    await ready(f, '.ready');
+    await assert.rejects(claim(f, 'pre'));
+    await target.releaseOwned(f.ref); success(await wait.done);
+    await files(f, ['.ready', '.release']);
+    const g = await fixture();
+    await withContext(g, 'pre', async () => {
+      await assert.rejects(target.readyAndWaitOwned(g.ref));
+      await assert.rejects(target.releaseOwned(g.ref));
+      await files(g, ['.admission.claim']);
+    });
+  });
+  contract('U03-09', 'stale phase markers prevent fresh claim without changing evidence', async () => {
+    if (typeof target.claimAdmission !== 'function') assert.fail('B_EXPECTED_RED: ADMISSION_CONTEXT_MISSING');
+    for (const suffix of ['.pre.ready', '.post.ready', '.pre.release', '.post.release', '.release']) {
+      const f = await fixture();
+      const path = join(f.dir, f.ref.requestId + suffix);
+      await writeFile(path, 'stale', { flag: 'wx' });
+      await assert.rejects(claim(f, 'both'));
+      assert.equal(await readFile(path, 'utf8'), 'stale');
+      await files(f, [suffix]);
+    }
+  });
+  contract('U03-10', 'nonempty or linked release markers cannot advance a phase', async () => {
+    for (const linked of [false, true]) {
+      const f = await fixture();
+      await withContext(f, 'both', async ctx => {
+        const wait = observe(ctx.beforeAdmission());
+        await ready(f, '.pre.ready');
+        const path = join(f.dir, 'req-a.pre.release');
+        if (linked) {
+          const sentinel = join(f.dir, 'sentinel');
+          await writeFile(sentinel, '');
+          await link(sentinel, path);
+        } else await writeFile(path, 'bad', { flag: 'wx' });
+        failure(await wait.done);
+        active(ctx, 0);
+        await assert.rejects(async () => ctx.afterAdmission());
+        assert.ok(!(await readdir(f.dir)).includes('req-a.post.ready'));
+      });
+    }
+  });
+  contract('U03-11', 'controller requires empty owned claim and matching ready evidence', async () => {
+    if (typeof target.releaseAdmissionPhase !== 'function') assert.fail('B_EXPECTED_RED: ADMISSION_RELEASE_MISSING');
+    for (const invalid of ['claim', 'ready']) {
+      const f = await fixture();
+      await writeFile(join(f.dir, 'req-a.admission.claim'), invalid === 'claim' ? 'bad' : '');
+      await writeFile(join(f.dir, 'req-a.pre.ready'), invalid === 'ready' ? 'bad' : '');
+      await assert.rejects(release(f, 'pre'));
+      await files(f, ['.admission.claim', '.pre.ready']);
+    }
+  });
+  contract('U03-12', 'release created after claim but before phase ready is rejected', async () => {
+    for (const phase of ['pre', 'post']) {
+      const f = await fixture();
+      await withContext(f, phase, async ctx => {
+        if (phase === 'post') await ctx.beforeAdmission();
+        await writeFile(join(f.dir, 'req-a.' + phase + '.release'), '', { flag: 'wx' });
+        failure(await observe(phase === 'pre' ? ctx.beforeAdmission() : ctx.afterAdmission()).done);
+        await assert.rejects(async () => ctx.afterAdmission());
+        await files(f, ['.admission.claim', '.' + phase + '.release']);
+      });
+    }
+  });
 }

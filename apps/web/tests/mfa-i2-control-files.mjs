@@ -67,6 +67,7 @@ export async function readyAndWaitOwned(ref) {
   if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 60000) throw new Error('I2 invalid timeout');
   const dir = await groupDir(ref), ready = join(dir, ref.requestId + '.ready'),
     release = join(dir, ref.requestId + '.release');
+  await rejectAdmissionClaim(dir, ref.requestId);
   if (await regular(release)) throw new Error('I2 early release');
   await writeFile(ready, '', { flag: 'wx', mode: 0o600 });
   const deadline = performance.now() + timeout;
@@ -81,6 +82,113 @@ export async function readyAndWaitOwned(ref) {
 /** Controller releases exactly one ready request, never creates arbitrary path. */
 export async function releaseOwned(ref) {
   const dir = await groupDir(ref), ready = join(dir, ref.requestId + '.ready');
+  await rejectAdmissionClaim(dir, ref.requestId);
   if (!await regular(ready)) throw new Error('I2 participant not ready');
   await writeFile(join(dir, ref.requestId + '.release'), '', { flag: 'wx', mode: 0o600 });
+}
+
+const phases = new Set(['pre', 'post']);
+const markerOptions = { flag: 'wx', mode: 0o600 };
+
+/** Prevent a legacy operation from reusing an admission-owned ID. */
+async function rejectAdmissionClaim(dir, id) {
+  if (await regular(join(dir, id + '.admission.claim'))) throw new Error('I2 admission claim exists');
+}
+
+/** Empty regular single-link evidence only; return false for absence. */
+async function emptyMarker(path) {
+  const info = await regular(path);
+  if (!info) return false;
+  if (info.size !== 0) throw new Error('I2 nonempty admission marker');
+  return true;
+}
+
+/**
+ * Claim the owned group/ID exactly once. Caller supplies the gate-bound phase;
+ * no business data is accepted. Markers are retained as proof, never recycled.
+ * @param {{controlDir:string,group:string,requestId:string,phase:string,timeoutMs?:number}} ref
+ * @returns {Promise<{beforeAdmission:Function,afterAdmission:Function,close:Function,status:Function}>}
+ */
+export async function claimAdmission(ref) {
+  const { phase, requestId: id } = ref;
+  if (!phases.has(phase) && phase !== 'both') throw new Error('I2 invalid admission phase');
+  const timeout = ref.timeoutMs ?? 10000;
+  if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 60000) throw new Error('I2 invalid timeout');
+  const dir = await groupDir(ref);
+  for (const suffix of ['.ready', '.release', '.pre.ready', '.pre.release', '.post.ready', '.post.release']) {
+    if (await regular(join(dir, id + suffix))) throw new Error('I2 stale admission evidence');
+  }
+  await writeFile(join(dir, id + '.admission.claim'), '', markerOptions);
+
+  const controller = new AbortController();
+  let closed = false, next = 'pre', pending = null;
+
+  /** Closure wins before a waiting phase can advance; never issue another ID. */
+  function ensureOpen() {
+    if (closed) throw new Error('I2 admission cancelled');
+  }
+
+  /** Selected phase uses its fixed filenames and a monotonic finite deadline. */
+  async function waitSelected(which) {
+    const base = join(dir, id + '.' + which);
+    if (await emptyMarker(base + '.release')) throw new Error('I2 early admission release');
+    ensureOpen();
+    await writeFile(base + '.ready', '', markerOptions);
+    const deadline = performance.now() + timeout;
+    for (;;) {
+      ensureOpen();
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) throw new Error('I2 admission timeout');
+      const released = await emptyMarker(base + '.release');
+      ensureOpen();
+      if (released) return;
+      await delay(Math.min(20, remaining), undefined, { signal: controller.signal });
+    }
+  }
+
+  /** Unselected phase advances without files; illegal order never advances. */
+  async function advance(which) {
+    ensureOpen();
+    if (next !== which) throw new Error('I2 invalid admission transition');
+    next = 'running';
+    try {
+      if (phase === 'both' || phase === which) {
+        pending = waitSelected(which);
+        await pending;
+      }
+      next = which === 'pre' ? 'post' : 'done';
+    } catch (error) {
+      next = 'failed';
+      throw error;
+    } finally {
+      pending = null;
+    }
+  }
+
+  return Object.freeze({
+    beforeAdmission: () => advance('pre'),
+    afterAdmission: () => advance('post'),
+    /** Idempotent cancellation; wait for pending I/O and polling to settle. */
+    async close() {
+      closed = true;
+      controller.abort();
+      if (pending) await pending.catch(() => {});
+    },
+    /** Numeric/boolean lifecycle metadata only. */
+    status: () => ({ closed, activeWaiters: pending ? 1 : 0 }),
+  });
+}
+
+/**
+ * Controller releases exactly one matching ready phase; no arbitrary paths.
+ * @param {{controlDir:string,group:string,requestId:string,phase:string}} ref
+ */
+export async function releaseAdmissionPhase(ref) {
+  if (!phases.has(ref.phase)) throw new Error('I2 invalid release phase');
+  const dir = await groupDir(ref);
+  const base = join(dir, ref.requestId);
+  if (!await emptyMarker(base + '.admission.claim')) throw new Error('I2 admission not claimed');
+  const phaseBase = base + '.' + ref.phase;
+  if (!await emptyMarker(phaseBase + '.ready')) throw new Error('I2 admission participant not ready');
+  await writeFile(phaseBase + '.release', '', markerOptions);
 }
