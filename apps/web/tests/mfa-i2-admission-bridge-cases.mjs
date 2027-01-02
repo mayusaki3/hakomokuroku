@@ -219,7 +219,7 @@ export function registerAdmissionBridgeCases(test, targets) {
       bound.res.destroyed = true; bound.res.emit('close');
       pending.resolve(c.handle);
       const result = await opening;
-      assert.ok(!result.ok || result.value === null, 'Closed request received a context');
+      assert.equal(result.ok, false, 'Cancelled claim must reject rather than continue without control');
       await bound.finish();
       assert.equal(c.closes, 1);
       stats(bridge, 0, 0, 0);
@@ -311,7 +311,7 @@ export function registerAdmissionBridgeCases(test, targets) {
       await started.promise;
       const stopping = bridge.close();
       pending.resolve(c.handle);
-      assert.equal((await opening).value, null);
+      assert.equal((await opening).ok, false, 'Cancelled claim must reject rather than continue without control');
       await stopping;
       await bound.finish();
       assert.equal(c.closes, 1);
@@ -356,5 +356,17 @@ export function registerAdmissionBridgeCases(test, targets) {
     await assert.rejects(bridge.close(), error => error === fault);
     assert.equal(bound.res.listenerCount('close'), 0);
     stats(bridge, 0, 1, 0);
+  });
+  contract('U04-17', 'response close before adapter acquisition rejects rather than downgrades', async () => {
+    await withLifecycle(async ({ bridge, gate, claims }) => {
+      gate.issue('a', context, 'pre');
+      const bound = attach(bridge, 'a');
+      bound.res.destroyed = true;
+      bound.res.emit('close');
+      await assert.rejects(() => bridge.openAdmission('a', context));
+      assert.equal(claims.length, 0);
+      await bound.finish();
+      stats(bridge, 0, 0, 0);
+    });
   });
 }

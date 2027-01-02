@@ -278,4 +278,16 @@ describe('MFA-RACE-027-I2-B route admission ordering', () => {
     expect(res.headers.get('set-cookie')).toBeNull();
     noWriter();
   });
+  it('MFA-RACE-027-I2-B-U06-11: cancelled acquisition cannot fall back to ordinary login', async () => {
+    doubles.acquire.mockRejectedValueOnce(new Error('synthetic acquisition cancellation'));
+    const res = await run(request(), 200);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ ok: false, error: 'internal_error' });
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(doubles.before).not.toHaveBeenCalled();
+    expect(doubles.after).not.toHaveBeenCalled();
+    expect(doubles.admission).not.toHaveBeenCalled();
+    noWriter();
+  });
+
 });

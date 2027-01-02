@@ -6,7 +6,7 @@ import { NextResponse } from 'next/server';
 import { authenticator } from 'otplib';
 import { prisma } from '@/server/prisma';
 import { decryptStr } from '@/server/crypto';
-import { getMfaTestControl } from '@/server/mfa-i2-control';
+import { getMfaAdmissionControl } from '@/server/mfa-i2-control';
 import { finalCandidate, nextFailure, type Candidate } from '@/server/mfa-login-policy';
 import { mfaWriteTransaction } from '@/server/mfa-write-transaction';
 import { SESSION_COOKIE, sessionCookieOptions, sessionTokenHash, revokeSession } from '@/server/auth';
@@ -52,8 +52,10 @@ export async function POST(req: Request) {
   const challengeId = input.challengeId;
 
   try {
-    // The ordinary adapter is inert; only isolated builds may wait before admission.
-    await getMfaTestControl(req);
+    // Acquire once after validation. Null is the inert/legacy adapter result.
+    // The private listener owns the context lifetime, including early returns.
+    const control = await getMfaAdmissionControl(req);
+    if (control) await control.beforeAdmission();
     // The committed read is the admission point. Release the transaction before credential checking.
     const admitted = await prisma.$transaction(tx => guardedState(tx, challengeId, new Date()));
     if (admitted.status !== 200) return reject(admitted.status);
@@ -76,6 +78,10 @@ export async function POST(req: Request) {
         candidate = { kind: 'recovery', hash: recoveryHash, generation: user.recoveryCodeGeneration };
       }
     }
+
+    // Test-only post-admission pause: the read is committed and the candidate
+    // is fixed. Cancellation must fail before entering the write reservation.
+    if (control) await control.afterAdmission();
 
     // Only final state and its update are serialized. No durable admission or redemption records.
     const result = await mfaWriteTransaction<FinalResult>(async tx => {

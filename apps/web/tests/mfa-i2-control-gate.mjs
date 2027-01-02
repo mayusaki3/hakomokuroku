@@ -197,8 +197,8 @@ export function createAdmissionBridge({ gate, controlDir, claimAdmission, readyA
       gate.discard(token);
       throw new Error('I2 response already ended');
     }
-    const entry = { ended: false, pending: null, handle: null, legacy: false, finishing: null };
-    function finish() {
+    const entry = { ended: false, pending: null, handle: null, legacy: false, finishing: null, finalized: null };
+    function cleanup() {
       if (entry.finishing) return entry.finishing;
       entry.ended = true;
       gate.discard(token);
@@ -207,13 +207,20 @@ export function createAdmissionBridge({ gate, controlDir, claimAdmission, readyA
         // Consume a pending failure only here; the original opener sees it.
         if (entry.pending) await entry.pending.catch(() => {});
         if (entry.handle) await entry.handle.close();
-        requests.delete(token);
+        entry.handle = null;
       })();
       return entry.finishing;
     }
+    function finish() {
+      if (!entry.finalized) {
+        entry.finalized = cleanup().then(() => { requests.delete(token); });
+      }
+      return entry.finalized;
+    }
     function onClose() {
-      // Handler finally and shutdown await the same promise and see failures.
-      void finish().catch(() => {});
+      // Cancel immediately but retain the ended binding until handler finally.
+      // A late adapter acquisition must not downgrade to ordinary operation.
+      void cleanup().catch(() => {});
     }
     entry.finish = finish;
     requests.set(token, entry);
@@ -241,6 +248,7 @@ export function createAdmissionBridge({ gate, controlDir, claimAdmission, readyA
 
   /** Consume phase authority once; late claims never escape a closed request. */
   async function openAdmission(token, context) {
+    if (requests.get(token)?.ended) throw new Error('I2 admission request ended');
     const entry = bound(token);
     if (!entry) return null;
     const authority = gate.consumeAdmission(token, context);
@@ -257,7 +265,8 @@ export function createAdmissionBridge({ gate, controlDir, claimAdmission, readyA
     await entry.pending;
     if (entry.ended) {
       await entry.finishing;
-      return null;
+      // Null denotes ordinary/legacy operation, never a cancelled phase.
+      throw new Error('I2 admission cancelled during claim');
     }
     return entry.handle;
   }
