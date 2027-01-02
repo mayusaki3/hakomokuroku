@@ -9,15 +9,16 @@ import * as fs from 'node:fs/promises';
 import { withRoot, repoFixture, gateFixture } from './mfa-i2-isolation-cases.mjs';
 import { stageSources, verifyStagedSources } from './mfa-i2-build-isolation.mjs';
 import { readControlFixture } from './mfa-i2-control-files.mjs';
+import { createRequestGate } from './mfa-i2-control-gate.mjs';
 
 // Mock only the dependency boundary; calls delegate to the real API by default.
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal();
-  return { ...actual, writeFile: vi.fn(actual.writeFile), lstat: vi.fn(actual.lstat), readFile: vi.fn(actual.readFile) };
+  return { ...actual, writeFile: vi.fn(actual.writeFile), lstat: vi.fn(actual.lstat), readFile: vi.fn(actual.readFile), realpath: vi.fn(actual.realpath) };
 });
 const actual = await vi.importActual('node:fs/promises');
 afterEach(() => {
-  for (const key of ['writeFile', 'lstat', 'readFile']) {
+  for (const key of ['writeFile', 'lstat', 'readFile', 'realpath']) {
     fs[key].mockReset();
     fs[key].mockImplementation(actual[key]);
   }
@@ -88,3 +89,34 @@ test('MFA-RACE-027-I2-S05-f: fixture access error propagates unchanged', async (
   assert.ok(!fs.readFile.mock.calls.some(([path]) => path === target));
   assert.equal(await actual.readFile(target, 'utf8'), value);
 }), 30000);
+
+/** Admission fixture filesystem faults fail closed, without reading or granting authority. */
+for (const [id, kind] of [['22','lstat'],['23','realpath'],['24','readFile']]) {
+  test('MFA-RACE-027-I2-B-U01-'+id+': owned admission fixture '+kind+' failure is denied', async () => withRoot(async root => {
+    const cfg=await gateFixture(root), target=join(cfg.controlDir,'g','a.admission.json');
+    const value='{"phase":"post"}';
+    await actual.writeFile(target,value,{flag:'wx'});
+    const gate=await createRequestGate(cfg);
+    try {
+      let hits=0;
+      const fault=Object.assign(new Error('synthetic fixture access failure'),{code:'EACCES'});
+      fs[kind].mockImplementation(async (path,...args)=>{
+        if(path!==target)return actual[kind](path,...args);
+        hits++;
+        if(kind==='realpath')return join(cfg.controlDir,'g','different.json');
+        throw fault;
+      });
+      fs.readFile.mockClear();
+      const request={method:'POST',url:'/api/auth/login/totp',socket:{remoteAddress:'127.0.0.1'},headers:{
+        'x-mfa-race-test-secret':cfg.secret,'x-mfa-race-test-control':'1',
+        'x-mfa-race-test-group':'g','x-mfa-race-test-request-id':'a'
+      }};
+      assert.deepEqual(await gate.authorize(request),{kind:'denied'});
+      assert.equal(hits,1);
+      assert.equal(gate.size(),0);
+      assert.ok(!Object.hasOwn(request.headers,'x-mfa-i2-capability'));
+      if(kind!=='readFile')assert.ok(!fs.readFile.mock.calls.some(([path])=>path===target));
+      assert.equal(await actual.readFile(target,'utf8'),value);
+    } finally {gate.close();}
+  }),30000);
+}

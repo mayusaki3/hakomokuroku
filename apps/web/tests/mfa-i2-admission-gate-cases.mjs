@@ -201,6 +201,79 @@ export function registerAdmissionGateCases(test, target) {
       assert.equal(gate.size(), 0);
     });
   });
+  contract('U01-15', 'duplicate phase keys are denied rather than silently overwritten', async () => {
+    await withGate(target, '1', async (f, gate) => {
+      await writeFile(f.plan, '{"phase":"pre","phase":"post"}', { flag: 'wx' });
+      await expectDenied(f, gate);
+    });
+  });
+  contract('U01-16', 'one escaped JSON member still binds exactly its decoded phase', async () => {
+    await withGate(target, '1', async (f, gate) => {
+      await writeFile(f.plan, ' { "\\u0070hase" : "p\\u006fst" } \n', { flag: 'wx' });
+      const req = f.request();
+      assert.equal((await gate.authorize(req)).kind, 'control');
+      if (typeof gate.consumeAdmission !== 'function') assert.fail('B_EXPECTED_RED: ADMISSION_PHASE_CONSUME_MISSING');
+      assert.deepEqual(gate.consumeAdmission(req.headers[internal], f.context), {phase:'post'});
+    });
+  });
+  contract('U01-17', 'legacy token cannot be consumed through admission API', async () => {
+    await withGate(target, '1', async (f, gate) => {
+      const req = f.request();
+      assert.equal((await gate.authorize(req)).kind, 'control');
+      if (typeof gate.consumeAdmission !== 'function') assert.fail('B_EXPECTED_RED: ADMISSION_PHASE_CONSUME_MISSING');
+      assert.equal(gate.consumeAdmission(req.headers[internal], f.context), null);
+      assert.equal(gate.size(), 1);
+      assert.equal(gate.consume(req.headers[internal], f.context), true);
+    });
+  });
+  contract('U01-18', 'expired, invalid-context and closed gate never consume a phase token', async () => {
+    const f = await fixture();let time=0;
+    const gate=await target.createRequestGate({...f.cfg,capabilities:{ttlMs:10,now:()=>time}});
+    try {
+      const token=await authorizePhase(f,gate,'post');
+      assert.equal(gate.consumeAdmission(token,{...f.context,method:'GET'}),null);
+      assert.equal(gate.size(),1);
+      time=10;
+      assert.equal(gate.consumeAdmission(token,f.context),null);
+      assert.equal(gate.size(),0);
+      const req=f.request();
+      assert.equal((await gate.authorize(req)).kind,'control');
+      gate.close();
+      assert.equal(gate.consumeAdmission(req.headers[internal],f.context),null);
+      assert.equal(gate.size(),0);
+    } finally {gate.close();}
+  });
+  contract('U01-19', 'gate closing during asynchronous validation cannot issue late authority', async () => {
+    await withGate(target,'1',async(f,gate)=>{
+      await writeFile(f.plan,'{"phase":"post"}',{flag:'wx'});
+      const req=f.request(), pending=gate.authorize(req);
+      gate.close();
+      const result=await pending;
+      if(result.kind==='control'&&gate.size()===1)assert.fail('B_EXPECTED_RED: ADMISSION_LATE_ISSUE');
+      assert.notEqual(result.kind,'control');
+      assert.ok(!Object.hasOwn(req.headers,internal));
+      assert.equal(gate.size(),0);
+    });
+  });
+  contract('U01-20', 'registry rejects unsupported phase or route before issuing capability', async () => {
+    const registry=target.createCapabilityRegistry();
+    const context={method:'POST',route,group:'group-a',requestId:'req-a'};
+    for(const [ctx,phase] of [[context,'unknown'],[{...context,route:'/api/auth/totp/recovery/reissue'},'post']]){
+      let rejected=false;
+      try {registry.issue(ctx,phase);} catch {rejected=true;}
+      if(!rejected)assert.fail('B_EXPECTED_RED: ADMISSION_REGISTRY_PHASE_NOT_REJECTED');
+      assert.equal(registry.size(),0);
+    }
+  });
+  contract('U01-21', 'wrong JSON member and invalid escape are denied', async () => {
+    for (const content of ['{"other":"post"}', '{"phase":"p\\qst"}']) {
+      await withGate(target,'1',async(f,gate)=>{
+        await writeFile(f.plan,content,{flag:'wx'});
+        await expectDenied(f,gate);
+        assert.equal(await readFile(f.plan,'utf8'),content);
+      });
+    }
+  });
   contract('U05-P01', 'fixed 70-case mapping matches original 145 invariant inventory', async () => {
     const source = JSON.parse(await readFile(new URL('./fixtures-a-scenario-list.json', import.meta.url), 'utf8'));
     const actual = JSON.parse(await readFile(new URL('./fixtures-b-scenario-list.json', import.meta.url), 'utf8'));

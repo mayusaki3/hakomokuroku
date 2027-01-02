@@ -8,7 +8,9 @@ import { resolve, relative, isAbsolute, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 
 const INTERNAL = 'x-mfa-i2-capability';
-const ROUTES = new Set(['/api/auth/login/totp', '/api/auth/totp/recovery/reissue']);
+const LOGIN_ROUTE = '/api/auth/login/totp';
+const ADMISSION_PHASES = new Set(['pre','post','both']);
+const ROUTES = new Set([LOGIN_ROUTE, '/api/auth/totp/recovery/reissue']);
 const id = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
 const same = (a,b) => relative(a,b) === '';
 
@@ -33,24 +35,38 @@ export function createCapabilityRegistry({ ttlMs = 5000, now = () => performance
   function prune(time) {
     for (const [token, entry] of entries) if (entry.expires <= time) entries.delete(token);
   }
+  /** Consume only a matching capability of the requested kind, exactly once.
+   * Invalid context or wrong kind does not destroy the legitimate authority.
+   */
+  function take(token, context, admission) {
+    const time = now(); prune(time);
+    const entry = entries.get(token);
+    if (!entry) return null;
+    let key;
+    try { key = contextKey(context); } catch { return null; }
+    if (entry.key !== key || (entry.phase !== null) !== admission) return null;
+    entries.delete(token);
+    return entry;
+  }
   return {
-    issue(context) {
+    /** Issue opaque authority for legacy (null) or one fixed admission phase. */
+    issue(context, phase = null) {
       const key = contextKey(context), time = now();
+      if (phase !== null && (!ADMISSION_PHASES.has(phase) || context.route !== LOGIN_ROUTE)) {
+        throw new Error('I2 invalid admission authority');
+      }
       prune(time);
       if (entries.size >= 1024) throw new Error('I2 capability limit');
       const token = randomBytes(32).toString('hex');
-      entries.set(token, { key, expires: time + ttlMs });
+      entries.set(token, { key, phase, expires: time + ttlMs });
       return token;
     },
-    consume(token, context) {
-      const time = now(); prune(time);
-      const entry = entries.get(token);
-      if (!entry) return false;
-      let key;
-      try { key = contextKey(context); } catch { return false; }
-      if (entry.key !== key) return false;
-      entries.delete(token);
-      return true;
+    /** Legacy consumption must not downgrade a new admission token. */
+    consume(token, context) { return take(token, context, false) !== null; },
+    /** Return the authorized phase alone; never expose the registry entry. */
+    consumeAdmission(token, context) {
+      const entry = take(token, context, true);
+      return entry ? { phase: entry.phase } : null;
     },
     discard(token) { entries.delete(token); },
     clear() { entries.clear(); },
@@ -81,6 +97,31 @@ async function validateOwner(cfg) {
   return control;
 }
 
+/** Read the fixed optional admission fixture only after request authorization.
+ * Parse precisely one JSON string member (including legal JSON escapes).
+ * A normal JSON.parse object would silently accept duplicate phase keys.
+ * @param {string} groupDir Canonical owned group directory.
+ * @param {object} context Already validated method, route and request IDs.
+ * @returns {Promise<string|null>} Authorized phase or legacy null.
+ */
+async function admissionPhase(groupDir, context) {
+  const path = join(groupDir, context.requestId + '.admission.json');
+  let info;
+  try { info = await lstat(path); }
+  catch (error) { if (error?.code === 'ENOENT') return null; throw error; }
+  if (context.route !== LOGIN_ROUTE || !info.isFile() || info.isSymbolicLink() ||
+      info.nlink !== 1 || info.size > 4096 || !same(path, await realpath(path))) {
+    throw new Error('I2 unsafe admission fixture');
+  }
+  const text = await readFile(path, 'utf8');
+  // Only JSON whitespace and one key/value string pair are allowed.
+  const match = /^[ \t\r\n]*\{[ \t\r\n]*("(?:[^"\\]|\\.)*")[ \t\r\n]*:[ \t\r\n]*("(?:[^"\\]|\\.)*")[ \t\r\n]*\}[ \t\r\n]*$/.exec(text);
+  if (!match || JSON.parse(match[1]) !== 'phase') throw new Error('I2 invalid admission fixture');
+  const phase = JSON.parse(match[2]);
+  if (!ADMISSION_PHASES.has(phase)) throw new Error('I2 invalid admission phase');
+  return phase;
+}
+
 /** Exact constant-time credential comparison for a generated ASCII hex secret. */
 function secretMatches(supplied, expected) {
   return typeof supplied === 'string' && /^[a-f0-9]{64}$/.test(supplied) &&
@@ -89,7 +130,7 @@ function secretMatches(supplied, expected) {
 
 /** Create the isolated request gate; mode disabled never creates control state.
  * @param {object} cfg Owned runner paths, mode, secret, owner ID and optional clock.
- * @returns {Promise<object>} authorize/consume/discard/size/close for the test listener.
+ * @returns {Promise<object>} authorize/consume/consumeAdmission/discard/size/close for the test listener.
  */
 export async function createRequestGate(cfg) {
   const enabled = cfg.mode === '1' && typeof cfg.secret === 'string' && /^[a-f0-9]{64}$/.test(cfg.secret);
@@ -121,13 +162,17 @@ export async function createRequestGate(cfg) {
           throw new Error('I2 fixture route mismatch');
         }
         await validateOwner(cfg);
-        await canonical(join(control, context.group), true);
-        const token = registry.issue(context);
+        const group = await canonical(join(control, context.group), true);
+        const phase = await admissionPhase(group, context);
+        // close() may run while asynchronous path/fixture validation is pending.
+        if (closed) return { kind: 'denied' };
+        const token = registry.issue(context, phase);
         req.headers[INTERNAL] = token;
         return { kind: 'control' };
       } catch { return { kind: 'denied' }; }
     },
     consume(token, context) { return !closed && registry.consume(token, context); },
+    consumeAdmission(token, context) { return closed ? null : registry.consumeAdmission(token, context); },
     discard(token) { registry.discard(token); },
     // Private listener status: count only, never expose capabilities.
     size() { return registry.size(); },
