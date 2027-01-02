@@ -1307,6 +1307,12 @@ A-V02実装済み、Windows GREEN/4指標/回帰確認待ち。既受入I1/I2-04
 - 06-05 tsc --noEmit --incremental false exit1、TS2769 tests/mfa-i2-admission-route.spec.ts(20,5)。Object.fromEntriesで環境変数型の必須NODE_ENVを失いexecFileSyncのProcessEnv型に適合しない。後続pnpmエラー表示を含め初回FAIL、05-verification.log・05-execution.log保持。現行ソース照合により当該テストpreflightのみ、ProcessEnv型付きspreadコピー上でGIT_キーを削除する形へ修正。元process.env不変、他キー保持、Git呼出し・判定・テスト番号/件数・業務実装・依存・schema/migration/tsconfig不変、型assertや検査除外なし。合成Node v24.24.0で旧/新環境フィルタ等価・元入力不変3/3 PASS（型検査の代替ではない）。正式Windows型検査未実施。
 - 新HEADで06-05-R1全web型検査を先に再実行（専用05-R1ログ/temp、exit0、追跡ソース不変）。合格後、変更テストを含む06-02（211件/8対象）・06-03-R1（144件/7対象）を新HEADで別証跡として再照合、全4指標100%・件数不変。変更テストを含まない06-01-R1/06-04の受入証跡は保持。再検証完了まで06/B-V02全体未受入、B-V03/HLDocS validator/B〜E/I2/I3/I4/実DB移行/GC/公開未受入。
 
+### 4.16.51 GC-R01-I2-06-B-V02受入・B-V03検証計画（2027-01-02）
+
+- Windows利用者提示（commit dbe63a35ec875a8c4f77cb25b49e8cd431f5e305、Backups/hakomokuroku/B2-006R1）：05-R1全web tsc --noEmit --incremental false exit0、TypeCheck/TrackedSourceCheck PASS。02-R1 Vitest211/211（10 files）、20.39 s、exit0、指定8対象・全4指標100%、未実行0、通常adapter branch0/0、件数/対象/追跡ソースPASS。03-R2 Vitest144/144（10 files：旧129+B15）、5.42 s、exit0、指定7対象全4指標100%、未実行0、件数/対象/追跡ソースPASS。対象login/totp routeは両方Statements94/94、Branches77/77、Functions10/10、Lines76/76。証跡05-R1-verification.log・05-R1-execution.log、02-R1/03-R2-verification.log・execution.log、各coverage/coverage-final.json・coverage-summary.json。提示ログに基づく受入、保存ファイル直接再検査なし。
+- 正確な基点9d50a7dcafae90b99b003a66cb694f9b066455dcから上記HEADへのGitHub差分は文書3本とmfa-i2-admission-route.spec.ts preflightのみ。業務実装/他テスト/依存/schema/migration不変。01-R1 native163/163（9d50a7d）、04所有SQLite17/17（5883a07）受入維持。02/03再検証で変更テストを再照合済み。B-V02-06五工程PASS、固有指定coverage14対象全4指標100%、合計実行数535（163+211+144+17、重複ケースを含む実行数で固有ケース数ではない）、型検査PASS。B-V02-01〜05の既受入と合わせB-V02受入。全B受入ではない。
+- B-V03は既承認計画どおり分割：01 既存実Next境界6件（mfa-i2-next-boundary.selftest.mjs）、02 A実HTTP13件、03 B新規実HTTP12件、04 B既存70件の明示admission runner（1反復、別集計、必要に応じ追加分割/全ID照合）。計101実行（B対象82、既存境界/A対照19）。01は正確な新HEAD、短縮物理root B3-001/専用temp、開始空き4 GiB以上、manifestでID/commit/日時、既存証跡保持、両Next build/Prisma/隔離DB/所有child、6/6 PASS、exit0、skip/cancel/todo0、追跡ソース不変。以後独立新規root、非機密証跡・全child終了を要求。今回文書のみ変更、実Next/HTTP未実施。A/I1/I2-04/I2-05維持、B全体/B〜E/I2/I3/I4/HLDocS validator/実DB移行/GC/公開未受入。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
