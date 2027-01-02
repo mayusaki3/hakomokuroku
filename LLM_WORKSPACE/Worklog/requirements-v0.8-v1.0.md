@@ -1910,3 +1910,12 @@ URLは格納しない。
 - 未実装段階ではexact HEAD/追跡clean/所有外部root/既存target identityを検査後、releaseAdmissionPhase exportの欠落だけを B_EXPECTED_RED: ADMISSION_HTTP_PHASE_RELEASE_MISSING と判定してbuild前停止。12件すべて限定REDが期待値。実HTTPケース本体への到達・build・Prisma・依存不成立を合格扱いしない。GREENは既定のB-V03で実Next/実DB/12件全PASSを別途必須とする。
 - 合成Linux部分Git checkout Node v24.24.0：構文検査PASS、12件0 PASS/12期待RED、301.759878 ms、exit1、cancel/skip/todo=0。誤commit負対照12件Checkout identity mismatch、期待RED markerなし。実HTTP本体、Windows、実build、Istanbul未実行。Windows B-V01-06：新HEAD、新規短縮物理root B1-006以降/専用temp、Node TAP上記selftest、件数/エラー限定/exit1確認。
 - B-V01全体未受入、既存70件先行コード/REDとB-V02実装・100% coverage・B-V03実測は未完了。A/I1/I2-04/I2-05維持、B〜E/I2/I3/I4/実DB移行/GC/公開未受入、HLDocS validator未実施。
+
+
+### 21.95 GC-R01-I2-06-B-V01-06 PASS・B-V01-07 既存70件接続（2027-01-02）
+
+- Windows B-V01-06利用者提示TAP：12件（B-01〜12）全期待RED、pass 0/fail 12/cancelled 0/skipped 0/todo 0、4760.1938 ms、exit1。ADMISSION_HTTP_PHASE_RELEASE_MISSING 12、TotalErrors 12、TestCountCheck/TestIdCheck/ExpectedRedCheck/B-V01-06 PASS。提示コマンドの対象は fbb4185dd1b594cefca6ef2dc7584b3cedef5da0 と Backups/hakomokuroku/B1-006 だが今回添付はTAP以降のみ（commit/root実出力・manifest個別再検査なし）。先行RED受入。実HTTP/buildは未実行。
+- B-V01-07：新規 mfa-i2-admission-legacy-http.selftest.mjs、既存固定mappingの70件（競合11、guard54、lock4、受付前1）を番号・親ID・期待値・順序を維持して実HTTP先行テストへ接続。競合は実post済みから個別または同時release、同時はHTTP受信順でなく実W確定順を検証、lateは先行commit確認後送信。guardはpre/bothまたはpost markerから独立writer変化、OrphanのChallenge残存、取消/拒否後全行・W・対照不変。lockは各commit時の独立状態とW、5回目429・既存lock不延長・経過rollover=1、時刻等値はC。受付前はS2前停止・S1 commit・S2 post到達後400。CLI dispatch実装はB-V02で行う。
+- B-01〜12 と R01〜70 の所有build/DB、fixture、send/read/write/witness、待機/解放、cleanupを新規 mfa-i2-admission-http-support.mjs へ抽出し共通化。B-01〜12の期待/assert契約を維持、B-12のcleanup判定は共通finishProofに移動。既存145シナリオの定義、mapping、既存業務コード、依存、schema/migration/lockfile変更なし。直接実行時は全70件、将来の明示admission選択時はselector厳密結果のみ登録。
+- 合成Linux部分Git checkout Node v24.24.0：3本構文PASS、共通化後B-01〜12＝12限定RED (544.331071 ms)、R01〜70＝70限定RED (2961.009681 ms)、両exit1、pass/cancel/skip/todo=0、全エラーADMISSION_HTTP_PHASE_RELEASE_MISSINGのみ。誤commit負対照70件Checkout identity mismatch、期待RED marker 0。実HTTP本文・Windows・実build・Istanbulは未測定。Windows B-V01-07は新HEAD、新規短縮物理root B1-007以降/専用temp、両selftestを別々にnative TAP実行、固定12/70 ID・限定エラー・exit1確認。実build障害は期待RED扱いしない。
+- B-V01先行契約の最終受入は上記Windows結果確認後。B-V02実装・単体4指標100%・回帰、B-V03実HTTP82件（追加12/既存70を別集計）未完了。従前受入A/I1/I2-04/I2-05維持、B〜E/I2/I3/I4/実DB移行/GC/公開未受入、HLDocS validator未実施。
