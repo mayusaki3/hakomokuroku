@@ -1295,6 +1295,12 @@ A-V02実装済み、Windows GREEN/4指標/回帰確認待ち。既受入I1/I2-04
 - U03-10のテストデータ構成のみ修正。同一所有group内の別名へ非空内容を書き終えた後renameで最終名に公開。ハードリンク側維持。両側の元assert、後続phase禁止・waiter/cleanup照合を維持し、エラー理由（非空/unsafe file）を厳密照合してtimeout等による誤合格を防止。実装・依存・schema/migration・合格条件・テスト件数不変。合成Linux部分Git checkout Node v24.24.0、phase native 20/20、exit0、fail/cancel/skip/todo0、722.964853 ms、構文PASS。正式Windows未検証。
 - 初回証跡保持、新規短縮物理root B2-006R1/専用temp、exact HEADで06-01 native全163件再実行（exit0/163 PASS/no skip/cancel/todo/追跡ソース不変）。結果確認後06-02以降へ。B-V02-01〜05受入維持、06/B-V02全体/B-V03/HLDocS validator未受入。
 
+### 4.16.49 GC-R01-I2-06-B-V02-06-01-R1/02 PASS・03-R1計画修正（2027-01-02）
+
+- Windows利用者提示ログ（commit 9d50a7dcafae90b99b003a66cb694f9b066455dc、Backups/hakomokuroku/B2-006R1、Node v24.15.0/pnpm9.15.9/Vitest2.1.9）：06-01-R1 native163/163、17670.8182 ms、exit0、fail/cancel/skip/todo0、件数/追跡ソースPASS、U03-10再検証PASS。06-02 Vitest211/211（10 files）、19.82 s、exit0、指定8対象一致、全4指標100%、未実行0、追跡ソースPASS。通常adapterのbranch 0/0は条件分岐なし。証跡01/02-verification.log、01-node-test.log、02-execution.log、02-coverage/coverage-final.json、coverage-summary.json。提示ログで受入、保存ファイル直接再検査なし。
+- 06-03旧I1単独：9 files129/129、1.38 s、exit0、7対象一致。全体Statements99.31%/Branches99.07%/Functions100%/Lines100%、login/totp routeのみStatements92/94（97.87%）、Branches97.4%、行58/84のB追加pre/post制御呼出し未実行。06-02で同route全4指標100%測定済み。旧I1テスト合格は維持、06-03総合はcoverage gate FAIL。旧テストだけで新規分岐も100%を要求した計画の対象組合せ不整合。03-verification.log、03-execution.log、03-coverage/coverage-final.json、coverage-summary.jsonを保持。
+- 利用者承認A案：06-03-R1で旧I1の9 files129件に既存mfa-i2-admission-route.spec.ts 15件（B-U06-P01/P02・01〜13）を追加、10 files144件。旧129件を除外せず、06-02で重複したroute27＋B route15は別実行として集計、固有coverage対象14のまま。正確な新HEAD（今回文書のみ差分）、B2-006R1内の03-R1専用temp/ログ/coverage、7対象集合厳密一致、各4指標100%、未実行0、exit0/no skip/追跡元ソース不変を同一実行で要求。A-V02-05の9テスト集合（mfa-event-schema、mfa-write-transaction、api.auth.totp.disable、api.auth.totp.recovery.reissue、api.auth.login.totp、api.device-login、auth-session.lifecycle、api.auth.login、api.auth.totp.verify）と7対象は維持。実装・テストコード・依存・schema/migration不変。R1合格確認後06-04 SQLite17、06-05型検査へ。06/B-V02全体、B-V03、HLDocS validator、B〜E/I2/I3/I4/実DB移行/GC/公開未受入。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
