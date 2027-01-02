@@ -83,7 +83,7 @@ const doubles = vi.hoisted(() => {
     events.push('acquire'); return { beforeAdmission: before, afterAdmission: after, close, status };
   });
   const attach = vi.fn(async () => 'synthetic-device');
-  const revoke = vi.fn(async () => {});
+  const revoke = vi.fn(async (_token?: string) => {});
   return { events, state, tx, admission, writer, check, legacy, before, after, close, status, acquire, attach, revoke };
 });
 
@@ -289,5 +289,44 @@ describe('MFA-RACE-027-I2-B route admission ordering', () => {
     expect(doubles.admission).not.toHaveBeenCalled();
     noWriter();
   });
+  it('MFA-RACE-027-I2-B-U06-12: used challenge with a recovery code counts one failure without consuming it', async () => {
+    doubles.state.challenge!.used = true;
+    doubles.state.user!.recoveryCodes = [hash];
+    const res = await run(request({ challengeId: 'C1', recoveryCode: code }), 400);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ ok: false, error: 'auth_failed' });
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(doubles.events).toEqual(['acquire','pre','read-start','read-end','post','writer-start','writer-end']);
+    expect(doubles.state.challenge!.used).toBe(true);
+    expect(doubles.state.user!.recoveryCodes).toEqual([hash]);
+    expect(doubles.state.attempt?.failCount).toBe(1);
+    expect(doubles.tx.loginChallenge.updateMany).not.toHaveBeenCalled();
+    expect(doubles.tx.user.update).not.toHaveBeenCalled();
+    expect(doubles.tx.authSession.create).not.toHaveBeenCalled();
+    expect(doubles.attach).not.toHaveBeenCalled();
+    expect(doubles.revoke).not.toHaveBeenCalled();
+  });
 
+  it('MFA-RACE-027-I2-B-U06-13: device attachment failure revokes only the newly issued session', async () => {
+    doubles.attach.mockRejectedValueOnce(new Error('synthetic attachment failure'));
+    const req = request();
+    req.headers.set('cookie', 'hk_session=synthetic-previous');
+    const res = await run(req, 500);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ ok: false, error: 'internal_error' });
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(doubles.writer).toHaveBeenCalledTimes(1);
+    expect(doubles.tx.authSession.create).toHaveBeenCalledTimes(1);
+    expect(doubles.attach).toHaveBeenCalledWith('U1', 'synthetic-session', req);
+    expect(doubles.revoke).toHaveBeenCalledTimes(1);
+    const revoked = doubles.revoke.mock.calls[0]?.[0];
+    expect(typeof revoked).toBe('string');
+    if (!revoked) throw new Error('Synthetic newly issued token was not revoked');
+    expect(revoked).not.toBe('synthetic-previous');
+    expect(doubles.tx.authSession.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userId: 'U1', tokenHash: createHash('sha256').update(revoked).digest('hex'),
+      }),
+    });
+  });
 });

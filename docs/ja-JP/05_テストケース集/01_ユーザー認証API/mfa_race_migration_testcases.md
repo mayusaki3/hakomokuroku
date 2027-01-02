@@ -1265,6 +1265,12 @@ A-V02実装済み、Windows GREEN/4指標/回帰確認待ち。既受入I1/I2-04
 - Route組込時に03のclaim中取消nullが通常処理への降格になる問題を検出。gate bridgeでclaim中終了はcleanup後例外、response closeは即cleanupしended bindingをhandler finallyまで保持して取得前取消も例外（終了成功でhandle参照破棄、finalizerは冪等）。旧未結合/偽token/legacy契約維持。先行U04-07/13の取消結果を拒否必須に強化（旧2件FAIL/16 PASS）、U04-17取得前disconnect追加（修正前1 FAIL/18 PASS）、最終19/19 PASS（663.234016 ms）、新U06-11取得例外はread/writerなし。Route既存12＋1=13、既存route unit22維持。Linux Node v24.24.0部分checkout、実route/実policyと一時合成依存のnative probe8/8 PASS（通常/null/取得取消/pre・post取消/guard/後発Recovery/入力不正、正式Vitestではない）。TS strip構文・変更ファイルwhitespace PASS。Bridge/gate/旧33合計78中76 PASS、既知networkInterfaces制約2 FAIL、V8 adapter両3指標100%、gate line/function100% branch99.43%。正式Istanbul/実HTTP/型検査未実施。
 - Windows B-V02-04：新HEAD、新規短縮物理root B2-004/専用temp。01 Vitest route13＋既存22＝35（2 files）、routeのみIstanbul4指標100%。02 Bridge19/前gate26/旧33 Node、03 Vitest19+26+36+3=84（4 files）、gate/通常adapter/試験adapter3対象Istanbul全4指標100%。各exit0/skip0/対象一致/source不変。実SQLite回帰・型検査は06、実listener/HTTP82はB-V03。04合格後05へ。HLDocS validator未実施、A/I1/I2-04/I2-05維持、B〜E/I2/I3/I4/実DB移行/GC/公開未受入。
 
+#### 4.16.44 GC-R01-I2-06-B-V02-04-01 カバレッジ補足R1（2027-01-02）
+
+- Windows B-V02-04-01利用者提示：commit bb1b4501649a7dbbb580523487fc296d53137a96、Backups/hakomokuroku/B2-004、Vitest40/40（新13＋既存27、2 files）、exit0。既存22定義のit.each展開分5件を件数判定で過少計上しwrapper停止。実測Istanbul route Statements97.87%/Branches98.70%/Functions100%/Lines97.36%、未実行130–131行（attach失敗後のrevokeSession/再throw）。D01はBranchId20/type if/index1/hits0、implicit alternate位置なし。ソースの分岐順・既存ケースからused Challenge＋Recovery Codeを未実行側と推定（正式再測定で確認）。02/03未実行、04未受入。
+- R1はテストmfa-i2-admission-route.spec.tsのみ追加変更：U06-12 used Challengeと有効Recovery Codeでも400/F+1、Code・Challenge不変・Sessionなし、U06-13 device attach失敗の新Sessionのみrevoke、旧token不変、500/Cookieなし、session作成時hash照合。既存13＋2=15、既存27維持、合計42。業務route/adapter/gate/依存/schema/migration/lockfile不変。Node v24.24.0部分checkout一時合成依存native probe10/10 PASS（追加2含む）、222.557899 ms、exit0、skip/cancel/todo0、TS strip構文・変更ファイルwhitespace PASS。正式Vitest/Istanbul未実行。
+- Windows R1：新HEAD・短縮物理root B2-004R1/専用temp、01 Route15＋既存27＝42/42（2 files）、一致対象routeのみ4指標100%。02 Bridge19/Gate26/旧33、03 Vitest84/84（4 files）gate/通常adapter/試験adapter3対象4指標100%。各exit0/skip0/source不変、未達時branchMap locとhitを出力。実測合格まで04未受入、05未着手、HLDocS validator/実HTTP/実DB移行/GC/公開未受入。A/I1/I2-04/I2-05、03既受入証跡維持。
+
 ## 5. 実行・記録・合格条件
 
 - 先にMFA-RACE-027（観測・制御機構自己検証）、MFA-MIG-001〜006（隔離DB上の適用・復元）を成立させ、依存するケースを順次実行する。旧実装で新方式のテストが不成立となる場合は目標未達を明示し、本番変更前のテストコードとして準備する。実際の依存バージョン・migration SQL確定後に実行する。
